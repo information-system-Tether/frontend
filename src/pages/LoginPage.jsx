@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { loginUser } from "../api/auth";
 import activeIndicator from "../assets/active-indicator.svg";
 import { Icon } from "../assets/Icon";
 import image from "../assets/image.svg";
@@ -14,8 +16,11 @@ const initialFormValues = {
 export const LoginPage = () => {
   const [formValues, setFormValues] = useState(initialFormValues);
   const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
   
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const navigate = useNavigate();
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -23,10 +28,22 @@ export const LoginPage = () => {
       ...currentValues,
       [name]: value,
     }));
+    setError("");
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    setError("");
+    setIsLoading(true);
+
+    try {
+      await loginUser(formValues.email, formValues.password);
+      navigate("/home"); 
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   if (isDesktop) {
@@ -153,14 +170,20 @@ export const LoginPage = () => {
                   src={image}
                 />
               </div>
+
+              {error && (
+                <div className="text-red-500 text-sm font-inter">{error}</div>
+              )}
+
               <div className="flex h-12 items-center justify-center relative self-stretch w-full">
                 <button
-                  className="flex-1 grow bg-lightgreen-adarkorange flex flex-col items-center justify-center relative rounded-[100px] overflow-hidden"
+                  className="flex-1 grow bg-lightgreen-adarkorange flex flex-col items-center justify-center relative rounded-[100px] overflow-hidden disabled:opacity-50"
                   type="submit"
+                  disabled={isLoading}
                 >
                   <span className="items-center justify-center gap-2 px-4 py-2.5 flex-[0_0_auto] flex relative self-stretch w-full">
                     <span className="relative flex items-center w-fit mt-[-1.00px] font-m3-label-large text-white whitespace-nowrap">
-                      Войти
+                      {isLoading ? "Загрузка..." : "Войти"}
                     </span>
                   </span>
                 </button>
@@ -184,12 +207,10 @@ export const LoginPage = () => {
     );
   }
 
-    return (
+  return (
     <div className="w-full min-h-screen bg-[#f7fbf2] flex items-center justify-center">
       <div className="w-full max-w-md min-h-screen bg-[#f7fbf2] flex flex-col overflow-hidden relative">
-        
         <div className="self-stretch flex-1 flex flex-col justify-start items-start overflow-hidden">
-          
           <div className="self-stretch px-6 pt-16 flex flex-col justify-start items-center gap-11 overflow-hidden">
             <div className="self-stretch flex flex-col justify-start items-center gap-3 overflow-hidden">
               <div className="flex flex-col justify-center items-center gap-2.5 overflow-hidden">
@@ -201,7 +222,7 @@ export const LoginPage = () => {
               <div className="justify-start text-gray-500 text-sm font-normal font-inter">Умный трекер питания и здоровья</div>
             </div>
             
-            <div className="self-stretch flex flex-col justify-start items-start gap-5">
+            <form onSubmit={handleSubmit} className="self-stretch flex flex-col justify-start items-start gap-5 w-full">
               <div className="self-stretch h-14 rounded-t-md flex flex-col justify-start items-start">
                 <div className="self-stretch flex-1 bg-[#e0e4db] rounded-t-md flex flex-col justify-start items-start">
                   <div className="self-stretch flex-1 px-4 py-1 rounded-t-md inline-flex justify-start items-start">
@@ -256,15 +277,21 @@ export const LoginPage = () => {
                 </div>
                 <div className="self-stretch h-px bg-gray-400" />
               </div>
+
+              {error && (
+                <div className="text-red-500 text-sm font-inter w-full text-center">{error}</div>
+              )}
               
               <div className="self-stretch h-12 inline-flex justify-center items-center mt-2">
                 <button
-                  className="flex-1 h-full bg-lightgreen-adarkorange rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden"
+                  className="flex-1 h-full bg-lightgreen-adarkorange rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden disabled:opacity-50"
                   type="submit"
-                  onClick={handleSubmit}
+                  disabled={isLoading}
                 >
                   <div className="self-stretch px-4 py-2.5 inline-flex justify-center items-center gap-2">
-                    <div className="justify-center text-white text-sm font-medium font-roboto leading-5 tracking-tight">Войти</div>
+                    <div className="justify-center text-white text-sm font-medium font-roboto leading-5 tracking-tight">
+                      {isLoading ? "Загрузка..." : "Войти"}
+                    </div>
                   </div>
                 </button>
               </div>
@@ -272,10 +299,9 @@ export const LoginPage = () => {
               <a href="/register" className="self-stretch text-center justify-start text-lightgreen-adarkgreen text-sm font-semibold font-inter mt-2">
                 Зарегистрироваться
               </a>
-            </div>
+            </form>
           </div>
         </div>
-        
       </div>
     </div>
   );

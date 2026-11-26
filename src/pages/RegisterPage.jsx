@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { Link } from "react-router-dom";
+import { registerUser } from "../api/auth";
 import logotype from "../assets/logotype.svg";
 import { Icon } from "../assets/Icon";
 
@@ -16,8 +17,11 @@ export const RegisterPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isAgreed, setIsAgreed] = useState(false);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
   
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const navigate = useNavigate();
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -25,10 +29,37 @@ export const RegisterPage = () => {
       ...currentValues,
       [name]: value,
     }));
+    setError("");
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    setError("");
+
+    if (formValues.password !== formValues.confirmPassword) {
+      setError("Пароли не совпадают");
+      return;
+    }
+
+    if (!isAgreed) {
+      setError("Необходимо принять условия использования");
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      await registerUser({
+        name: formValues.name,
+        email: formValues.email,
+        password: formValues.password,
+      });
+      navigate("/login"); 
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   if (isDesktop) {
@@ -186,8 +217,16 @@ export const RegisterPage = () => {
                 </span>
               </div>
 
-              <button type="submit" className="w-full h-12 mt-2 bg-lightgreen-adarkorange rounded-full flex items-center justify-center text-white font-medium font-roboto hover:opacity-90 transition-opacity">
-                Создать аккаунт
+              {error && (
+                <div className="text-red-500 text-sm font-inter">{error}</div>
+              )}
+
+              <button 
+                type="submit" 
+                className="w-full h-12 mt-2 bg-lightgreen-adarkorange rounded-full flex items-center justify-center text-white font-medium font-roboto hover:opacity-90 transition-opacity disabled:opacity-50"
+                disabled={isLoading}
+              >
+                {isLoading ? "Регистрация..." : "Создать аккаунт"}
               </button>
 
               <div className="text-center w-full mt-2 text-sm font-inter text-gray-500">
@@ -301,11 +340,16 @@ export const RegisterPage = () => {
             </span>
           </div>
 
+          {error && (
+            <div className="text-red-500 text-sm font-inter w-full text-center">{error}</div>
+          )}
+
           <button 
             type="submit" 
-            className="w-full h-12 mt-4 bg-lightgreen-adarkorange rounded-full flex items-center justify-center text-white font-medium font-roboto hover:opacity-90 transition-opacity"
+            className="w-full h-12 mt-4 bg-lightgreen-adarkorange rounded-full flex items-center justify-center text-white font-medium font-roboto hover:opacity-90 transition-opacity disabled:opacity-50"
+            disabled={isLoading}
           >
-            Создать аккаунт
+            {isLoading ? "Регистрация..." : "Создать аккаунт"}
           </button>
 
           <div className="text-center w-full mt-4 text-sm font-inter text-gray-500">
