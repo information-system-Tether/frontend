@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { createHealthProfile } from "../api/diary";
 import logotype from "../assets/logotype.svg"; 
 
 export const OnboardingPage = () => {
@@ -18,14 +19,53 @@ export const OnboardingPage = () => {
 
   const [activity, setActivity] = useState("Умеренный");
   const [goal, setGoal] = useState("Снижение веса");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setError("");
   };
 
-  const handleSubmit = () => {
-    navigate("/home");
+  const handleSubmit = async () => {
+    setError("");
+    setIsLoading(true);
+
+    try {
+      const year = parseInt(formData.birthDate.split('.')[2], 10);
+      const currentYear = new Date().getFullYear();
+      const age = currentYear - year;
+
+      const activityMap = {
+        "Низкий": 2,
+        "Умеренный": 3,
+        "Высокий": 4,
+      };
+
+      const goalMap = {
+        "Снижение веса": 1,
+        "Набор массы": 2,
+        "Поддержание веса": 4,
+      };
+
+      const payload = {
+        gender: formData.gender === "Мужской" ? "m" : "f",
+        age: age,
+        weight: parseFloat(formData.weight),
+        height: parseFloat(formData.height) / 100,
+        activity_level: activityMap[activity],
+        target_goal: goalMap[goal],
+        target_steps: 0,
+      };
+
+      await createHealthProfile(payload);
+      navigate("/home");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const InputField = ({ label, name, value, onChange, type = "text" }) => (
@@ -154,11 +194,14 @@ export const OnboardingPage = () => {
               Это стартовые ориентиры, а не медицинская рекомендация. Все данные и нормы можно изменить в профиле.
             </p>
 
+            {error && <div className="text-red-500 text-sm font-inter">{error}</div>}
+
             <button
               onClick={handleSubmit}
-              className="w-full h-12 bg-lightgreen-adarkorange text-white rounded-full font-medium font-roboto hover:opacity-90 transition-opacity mt-2"
+              disabled={isLoading}
+              className="w-full h-12 bg-lightgreen-adarkorange text-white rounded-full font-medium font-roboto hover:opacity-90 transition-opacity mt-2 disabled:opacity-50"
             >
-              Завершить настройку
+              {isLoading ? "Сохранение..." : "Завершить настройку"}
             </button>
           </div>
         </div>
@@ -241,11 +284,14 @@ export const OnboardingPage = () => {
           Это стартовые ориентиры, а не медицинская рекомендация. Все данные и нормы можно изменить в профиле.
         </p>
 
+        {error && <div className="text-red-500 text-sm font-inter mb-4">{error}</div>}
+
         <button
           onClick={handleSubmit}
-          className="w-full h-12 bg-lightgreen-adarkorange text-white rounded-full font-medium font-roboto hover:opacity-90 transition-opacity"
+          disabled={isLoading}
+          className="w-full h-12 bg-lightgreen-adarkorange text-white rounded-full font-medium font-roboto hover:opacity-90 transition-opacity disabled:opacity-50"
         >
-          Завершить настройку
+          {isLoading ? "Сохранение..." : "Завершить настройку"}
         </button>
       </div>
       <div className="self-stretch h-6 flex justify-center items-center pb-2">

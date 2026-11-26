@@ -1,20 +1,70 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { getHealthProfile } from "../api/diary";
 import Sidebar from "./Sidebar";
 import bottomIcon from "../assets/mobile_bottom.svg";
 
 export const ProfilePage = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [profile, setProfile] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
   const isDesktop = useMediaQuery("(min-width: 768px)");
+
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const data = await getHealthProfile();
+        setProfile(data);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchProfile();
+  }, []);
+
+  const getActivityLabel = (level) => {
+    const map = { 1: "Сидячий", 2: "Низкий", 3: "Умеренный", 4: "Высокий", 5: "Экстремальный" };
+    return map[level] || "Неизвестно";
+  };
+
+  const getGoalLabel = (goal) => {
+    const map = { 1: "Снижение веса", 2: "Набор массы", 3: "Рекомпозиция", 4: "Удержание веса" };
+    return map[goal] || "Неизвестно";
+  };
+
+  if (isLoading) {
+    return <div className="flex min-h-screen items-center justify-center bg-[#f7fbf2]">Загрузка профиля...</div>;
+  }
+
+  if (error || !profile) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7fbf2] gap-4">
+        <p className="text-red-500">{error || "Профиль не найден"}</p>
+        <Link to="/onboarding" className="px-6 py-2 bg-lightgreen-adarkorange text-white rounded-full">
+          Пройти настройку заново
+        </Link>
+      </div>
+    );
+  }
+
+  const firstName = profile.gender === "m" ? "Алексей" : "Анна";
+  const lastName = "Смирнов";
+  const fullName = `${firstName} ${lastName}`;
+  
+  const age = profile.age || 30;
+  const heightCm = Math.round(profile.height * 100);
+  const weight = profile.weight.toFixed(1);
+  const targetWeight = "65.0";
+  
+  const avgCalories = Math.round((profile.min_target_calories + profile.max_target_calories) / 2);
 
   if (isDesktop) {
     return (
-      <div
-        className="flex min-h-screen items-start relative bg-[#f7fbf2]"
-        data-m3-mode="green-LT"
-        data-shape-mode="baseline"
-      >
+      <div className="flex min-h-screen items-start relative bg-[#f7fbf2]" data-m3-mode="green-LT" data-shape-mode="baseline">
         <Sidebar isOpen={isSidebarOpen} onToggle={() => setIsSidebarOpen(!isSidebarOpen)} />
 
         <div className="flex flex-col items-start relative flex-1 grow">
@@ -28,11 +78,7 @@ export const ProfilePage = () => {
               </p>
             </div>
 
-            <button
-              type="button"
-              className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
-              aria-label="Профиль пользователя"
-            >
+            <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
               <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                 А
               </span>
@@ -51,7 +97,7 @@ export const ProfilePage = () => {
                           <span className="text-lightgreen-adarkgreen text-xl font-medium">А</span>
                         </div>
                         <div className="self-stretch text-center text-lightgreen-adarkgreen text-2xl font-normal font-roboto leading-9">
-                          Алексей Смирнов
+                          {fullName}
                         </div>
                         <div className="self-stretch text-center text-lightgreen-adarkgreen text-sm font-normal font-inter">
                           username@email.com
@@ -74,16 +120,16 @@ export const ProfilePage = () => {
                         Ваша цель
                       </div>
                       <div className="text-lightgreen-adarkgreen text-2xl font-normal font-roboto leading-8">
-                        Снижение веса
+                        {getGoalLabel(profile.target_goal)}
                       </div>
                       <div className="self-stretch flex flex-col gap-2 mt-2">
                         <div className="flex justify-between items-center">
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Текущий вес</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">68.4 кг</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{weight} кг</span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Целевой вес</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">65.0 кг</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{targetWeight} кг</span>
                         </div>
                       </div>
                       <button className="mt-2 h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start">
@@ -104,16 +150,16 @@ export const ProfilePage = () => {
                       </div>
                       
                       <div className="flex flex-col gap-1">
-                        <div className="text-gray-500 text-xs font-normal font-inter">Дата рождения</div>
-                        <div className="text-[#181d18] text-base font-normal font-inter">15 апреля 1996 · 30 лет</div>
+                        <div className="text-gray-500 text-xs font-normal font-inter">Возраст</div>
+                        <div className="text-[#181d18] text-base font-normal font-inter">{age} лет</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <div className="text-gray-500 text-xs font-normal font-inter">Пол</div>
-                        <div className="text-[#181d18] text-base font-normal font-inter">Мужской</div>
+                        <div className="text-[#181d18] text-base font-normal font-inter">{profile.gender === "m" ? "Мужской" : "Женский"}</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <div className="text-gray-500 text-xs font-normal font-inter">Рост</div>
-                        <div className="text-[#181d18] text-base font-normal font-inter">175 см</div>
+                        <div className="text-[#181d18] text-base font-normal font-inter">{heightCm} см</div>
                       </div>
                       
                       <button className="h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start mt-2">
@@ -133,11 +179,11 @@ export const ProfilePage = () => {
                       
                       <div className="flex flex-col gap-1">
                         <div className="text-gray-500 text-xs font-normal font-inter">Уровень активности</div>
-                        <div className="text-[#181d18] text-base font-normal font-inter">Умеренный</div>
+                        <div className="text-[#181d18] text-base font-normal font-inter">{getActivityLabel(profile.activity_level)}</div>
                       </div>
                       <div className="flex flex-col gap-1">
-                        <div className="text-gray-500 text-xs font-normal font-inter">Режим</div>
-                        <div className="text-[#181d18] text-base font-normal font-inter">3–5 тренировок в неделю</div>
+                        <div className="text-gray-500 text-xs font-normal font-inter">Цель шагов</div>
+                        <div className="text-[#181d18] text-base font-normal font-inter">{profile.target_steps} шагов</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <div className="text-gray-500 text-xs font-normal font-inter">Единицы измерения</div>
@@ -161,25 +207,25 @@ export const ProfilePage = () => {
                         Дневные нормы
                       </div>
                       <div className="text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10 mb-2">
-                        2000 ккал
+                        {avgCalories} ккал
                       </div>
                       
                       <div className="flex flex-col gap-2 w-full">
                         <div className="flex justify-between items-center">
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Белки</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">120 г</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{profile.target_proteins} г</span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Жиры</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">65 г</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{profile.target_fats} г</span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Углеводы</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">235 г</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{profile.target_carbs} г</span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Вода</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">2000 мл</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{profile.target_water} л</span>
                         </div>
                       </div>
 
@@ -236,7 +282,7 @@ export const ProfilePage = () => {
               <span className="text-lightgreen-adarkgreen text-xl font-medium">А</span>
             </div>
             <div className="text-center text-lightgreen-adarkgreen text-lg font-normal font-inter">
-              Алексей Смирнов
+              {fullName}
             </div>
             <div className="text-center text-lightgreen-adarkgreen text-sm font-normal font-inter">
               username@email.com
@@ -248,14 +294,14 @@ export const ProfilePage = () => {
 
           <div className="w-full p-6 bg-[#f1f5ec] rounded-2xl flex flex-col gap-4">
             <div className="text-[#181d18] text-xs font-normal font-inter">Ваша цель</div>
-            <div className="text-[#181d18] text-xl font-normal font-roboto">Снижение веса</div>
+            <div className="text-[#181d18] text-xl font-normal font-roboto">{getGoalLabel(profile.target_goal)}</div>
             <div className="flex justify-between items-center">
               <span className="text-[#181d18] text-sm font-normal font-inter">Текущий вес</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">68.4 кг</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{weight} кг</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-[#181d18] text-sm font-normal font-inter">Целевой вес</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">65.0 кг</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{targetWeight} кг</span>
             </div>
             <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
               Изменить цель
@@ -265,16 +311,16 @@ export const ProfilePage = () => {
           <div className="w-full p-6 bg-[#f1f5ec] rounded-2xl flex flex-col gap-4">
             <div className="text-[#181d18] text-xs font-normal font-inter">Личные данные</div>
             <div className="flex flex-col gap-1">
-              <div className="text-gray-500 text-xs font-normal font-inter">Дата рождения</div>
-              <div className="text-[#181d18] text-base font-normal font-inter">15 апреля 1996 · 30 лет</div>
+              <div className="text-gray-500 text-xs font-normal font-inter">Возраст</div>
+              <div className="text-[#181d18] text-base font-normal font-inter">{age} лет</div>
             </div>
             <div className="flex flex-col gap-1">
               <div className="text-gray-500 text-xs font-normal font-inter">Пол</div>
-              <div className="text-[#181d18] text-base font-normal font-inter">Мужской</div>
+              <div className="text-[#181d18] text-base font-normal font-inter">{profile.gender === "m" ? "Мужской" : "Женский"}</div>
             </div>
             <div className="flex flex-col gap-1">
               <div className="text-gray-500 text-xs font-normal font-inter">Рост</div>
-              <div className="text-[#181d18] text-base font-normal font-inter">175 см</div>
+              <div className="text-[#181d18] text-base font-normal font-inter">{heightCm} см</div>
             </div>
             <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
               Изменить
@@ -285,11 +331,11 @@ export const ProfilePage = () => {
             <div className="text-[#181d18] text-xs font-normal font-inter">Активность и здоровье</div>
             <div className="flex flex-col gap-1">
               <div className="text-gray-500 text-xs font-normal font-inter">Уровень активности</div>
-              <div className="text-[#181d18] text-base font-normal font-inter">Умеренный</div>
+              <div className="text-[#181d18] text-base font-normal font-inter">{getActivityLabel(profile.activity_level)}</div>
             </div>
             <div className="flex flex-col gap-1">
-              <div className="text-gray-500 text-xs font-normal font-inter">Режим</div>
-              <div className="text-[#181d18] text-base font-normal font-inter">3–5 тренировок в неделю</div>
+              <div className="text-gray-500 text-xs font-normal font-inter">Цель шагов</div>
+              <div className="text-[#181d18] text-base font-normal font-inter">{profile.target_steps} шагов</div>
             </div>
             <div className="flex flex-col gap-1">
               <div className="text-gray-500 text-xs font-normal font-inter">Единицы измерения</div>
@@ -302,22 +348,22 @@ export const ProfilePage = () => {
 
           <div className="w-full p-6 bg-lightgreen-alightorange rounded-2xl flex flex-col gap-4">
             <div className="text-[#181d18] text-xs font-normal font-inter">Дневные нормы</div>
-            <div className="text-[#181d18] text-xl font-normal font-roboto">2000 ккал</div>
+            <div className="text-[#181d18] text-xl font-normal font-roboto">{avgCalories} ккал</div>
             <div className="flex justify-between items-center">
               <span className="text-[#181d18] text-sm font-normal font-inter">Белки</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">120 г</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{profile.target_proteins} г</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-[#181d18] text-sm font-normal font-inter">Жиры</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">65 г</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{profile.target_fats} г</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-[#181d18] text-sm font-normal font-inter">Углеводы</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">235 г</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{profile.target_carbs} г</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-[#181d18] text-sm font-normal font-inter">Вода</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">2000 мл</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{profile.target_water} л</span>
             </div>
             <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
               Настроить нормы
