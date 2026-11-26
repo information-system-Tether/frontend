@@ -1,16 +1,73 @@
-# React + Vite
+# Tether - Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Фронтенд-часть приложения для отслеживания питания, тренировок и водного баланса. 
+Проект написан на React, стилизация выполнена с помощью Tailwind CSS. 
+Макеты были созданы в Figma на основе Material 3 UI Design Kit. Основная разметка приложения была экспортирована и адаптирована под десктопную и мобильную версии.
 
-Currently, two official plugins are available:
+## 🛠 Стек технологий
+- **React** (Vite)
+- **Tailwind CSS**
+- **React Router DOM** (маршрутизация)
+- **JavaScript (JSX)**
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 🚀 Быстрый старт
 
-## React Compiler
+### Требования
+Убедитесь, что установлены:
+- [Node.js](https://nodejs.org/) (версия 18 или выше)
+- [Git](https://git-scm.com/)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### Установка и запуск
 
-## Expanding the ESLint configuration
+1. **Клонируйте репозиторий:**
+   ```bash
+   git clone https://github.com/information-system-Tether/frontend.git
+   
+   cd frontend
+    ```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+2. **Установите зависимости:**
+
+    ```bash
+    npm install
+    ```
+
+3. **Запустите сервер разработки:**
+
+    ```bash
+    npm run dev
+    ```
+
+Откройте браузер:
+Перейдите по адресу, который появится в терминале (обычно http://localhost:5173).
+
+## 🎨 Особенности разработки
+1. **Адаптивность**
+Проект использует единый файл страницы для десктопа и мобилки.
+Внутри каждой страницы используется хук useMediaQuery:
+
+    ```jsx
+    const isDesktop = useMediaQuery("(min-width: 768px)");
+    ```
+
+Если isDesktop === true, рендерится десктопная версия (с боковым меню Sidebar).
+Если false — мобильная версия (с нижней навигацией MobileBottomNav или без нее).
+
+2. **Стили**
+
+Используем кастомную палитру цветов, заданную в tailwind.config.js:
+
+- bg-lightgreen-alightgreen — светло-зеленый (основной фон сайдбара)
+
+- bg-lightgreen-adarkgreen — темно-зеленый (акценты)
+
+- bg-lightgreen-adarkorange — оранжевый (кнопки)
+
+- bg-lightgreen-alightorange — светло-оранжевый (карточки)
+
+Важно: Не используются хардкодные HEX-коды (вроде #4B662C), если есть соответствующий класс в конфиге.
+
+3. **Иконки**
+
+Все иконки хранятся в папке src/assets/.
+Для иконок, которые часто используются (например, «Добавить запись» или стрелка «Назад»), созданы отдельные React-компоненты в папке assets (например, IconAddRecord.jsx, IconHomeMenu.jsx).
