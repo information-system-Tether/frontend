@@ -72,3 +72,19 @@ export const getBaseProducts = async () => {
 
   return response.json();
 };
+
+export const getDiaryDay = async (date) => {
+  const response = await fetch(`${DIARY_URL}/diary/${date}`, {
+    method: "GET",
+    headers: getHeaders(),
+  });
+
+  if (!response.ok) {
+    if (response.status === 404) {
+      return null;
+    }
+    throw new Error("Ошибка загрузки дневника");
+  }
+
+  return response.json();
+};

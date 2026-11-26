@@ -1,85 +1,86 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { getHealthProfile, getDiaryDay } from "../api/diary";
 import Sidebar from "./Sidebar";
 import { IconAddRecord } from "../assets/IconAddRecord";
 import categoryIcon from "../assets/Category-icon.svg";
 import bottomIcon from "../assets/mobile_bottom.svg";
 
-const meals = [
-  {
-    id: 1,
-    name: "Овсяная каша",
-    weight: "250 г",
-    calories: "300 ккал",
-    macros: "б: 7,5 ж: 4,3 у: 37,5",
-  },
-  {
-    id: 2,
-    name: "Банан средний",
-    weight: "120 г",
-    calories: "100 ккал",
-    macros: "1,1 / 0,3 / 20,1",
-  },
-  {
-    id: 3,
-    name: "Куриное филе",
-    weight: "150 г",
-    calories: "250 ккал",
-    macros: "35,4 / 2,3 / 0,5",
-  },
-  {
-    id: 4,
-    name: "Рис бурый",
-    weight: "180 г",
-    calories: "350 ккал",
-    macros: "3,5 / 5,3 / 32,5",
-  },
-];
-
-const mobileMeals = [
-  {
-    title: "Завтрак",
-    total: "425",
-    goal: "500",
-    items: [
-      { name: "Овсяная каша на молоке", weight: "250 г", cal: "320 ккал" },
-      { name: "Банан средний", weight: "120 г", cal: "105 ккал" },
-    ],
-  },
-  {
-    title: "Обед",
-    total: "575",
-    goal: "700",
-    items: [
-      { name: "Куриное филе гриль", weight: "150 г", cal: "240 ккал" },
-      { name: "Рис бурый отварной", weight: "180 г", cal: "215 ккал" },
-      { name: "Овощной салат с маслом", weight: "150 г", cal: "120 ккал" },
-    ],
-  },
-  {
-    title: "Ужин",
-    total: "0",
-    goal: "500",
-    items: [],
-  },
-];
-
 export const FoodDiaryPage = () => {
   const [isRecordDialogOpen, setIsRecordDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [profile, setProfile] = useState(null);
+  const [diaryData, setDiaryData] = useState(null);
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
+  const today = new Date().toISOString().split("T")[0];
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const [profileData, diary] = await Promise.all([
+          getHealthProfile(),
+          getDiaryDay(today).catch(() => null), 
+        ]);
+        setProfile(profileData);
+        setDiaryData(diary);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    fetchData();
+  }, [today]);
+
   const closeDialog = () => setIsRecordDialogOpen(false);
+
+  const targetCalories = profile ? Math.round((profile.min_target_calories + profile.max_target_calories) / 2) : 1500;
+  const targetProteins = profile ? profile.target_proteins : 120;
+  const targetFats = profile ? profile.target_fats : 65;
+  const targetCarbs = profile ? profile.target_carbs : 220;
+
+  const meals = diaryData?.entries || [
+    { id: 1, name: "Овсяная каша", weight: "250 г", calories: "300 ккал", macros: "б: 7,5 ж: 4,3 у: 37,5" },
+    { id: 2, name: "Банан средний", weight: "120 г", calories: "100 ккал", macros: "1,1 / 0,3 / 20,1" },
+    { id: 3, name: "Куриное филе", weight: "150 г", calories: "250 ккал", macros: "35,4 / 2,3 / 0,5" },
+    { id: 4, name: "Рис бурый", weight: "180 г", calories: "350 ккал", macros: "3,5 / 5,3 / 32,5" },
+  ];
+
+  const mobileMeals = [
+    {
+      title: "Завтрак",
+      total: "425",
+      goal: "500",
+      items: [
+        { name: "Овсяная каша на молоке", weight: "250 г", cal: "320 ккал" },
+        { name: "Банан средний", weight: "120 г", cal: "105 ккал" },
+      ],
+    },
+    {
+      title: "Обед",
+      total: "575",
+      goal: "700",
+      items: [
+        { name: "Куриное филе гриль", weight: "150 г", cal: "240 ккал" },
+        { name: "Рис бурый отварной", weight: "180 г", cal: "215 ккал" },
+        { name: "Овощной салат с маслом", weight: "150 г", cal: "120 ккал" },
+      ],
+    },
+    {
+      title: "Ужин",
+      total: "0",
+      goal: "500",
+      items: [],
+    },
+  ];
+
+  const totalCalories = 1000; 
+  const percent = Math.round((totalCalories / targetCalories) * 100);
 
   if (isDesktop) {
     return (
       <>
-        <div
-          className="flex min-h-screen items-start relative bg-[#f7fbf2]"
-          data-m3-mode="green-LT"
-          data-shape-mode="baseline"
-        >
+        <div className="flex min-h-screen items-start relative bg-[#f7fbf2]" data-m3-mode="green-LT" data-shape-mode="baseline">
           <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebarOpen((v) => !v)} />
 
           <div className="flex flex-col items-start relative flex-1 grow">
@@ -98,8 +99,6 @@ export const FoodDiaryPage = () => {
                   type="button"
                   onClick={() => setIsRecordDialogOpen(true)}
                   className="inline-flex bg-lightgreen-adarkorange rounded-[100px] flex-col items-center justify-center relative overflow-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
-                  aria-haspopup="dialog"
-                  aria-expanded={isRecordDialogOpen}
                 >
                   <span className="inline-flex items-center justify-center gap-2 px-4 py-2.5">
                     <IconAddRecord className="!relative !w-5 !h-5" />
@@ -110,11 +109,7 @@ export const FoodDiaryPage = () => {
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
-                aria-label="Профиль пользователя"
-              >
+              <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
                 <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                   А
                 </span>
@@ -126,7 +121,7 @@ export const FoodDiaryPage = () => {
                 <span className="text-lightgreen-adarkgreen text-base font-normal font-inter">▶</span>
                 <span className="text-black text-base font-normal font-inter">25/10/2026</span>
                 <span className="text-lightgreen-adarkgreen text-xs font-normal font-inter">•</span>
-                <span className="text-black text-base font-normal font-inter">1060 ккал</span>
+                <span className="text-black text-base font-normal font-inter">{totalCalories} ккал</span>
               </div>
 
               <div className="self-stretch inline-flex justify-start items-start gap-8 overflow-hidden">
@@ -135,19 +130,14 @@ export const FoodDiaryPage = () => {
                     <div className="self-stretch p-4 bg-lightgreen-alightorange inline-flex justify-between items-start overflow-hidden">
                       <div className="text-black text-base font-bold font-inter">Итого за сегодня</div>
                       <div className="justify-start">
-                        <span className="text-[#181d18] text-sm font-semibold font-inter">1000 </span>
-                        <span className="text-lightgreen-adarkgreen text-xs font-normal font-inter">/ 1500 ккал</span>
+                        <span className="text-[#181d18] text-sm font-semibold font-inter">{totalCalories} </span>
+                        <span className="text-lightgreen-adarkgreen text-xs font-normal font-inter">/ {targetCalories} ккал</span>
                       </div>
                     </div>
 
                     {meals.map((meal) => (
                       <div key={meal.id} className="self-stretch pl-4 inline-flex justify-start items-center overflow-hidden border-b border-[#c1c9be]/30 last:border-0">
-                        <img
-                          src={categoryIcon}
-                          alt=""
-                          className="w-5 h-5 shrink-0"
-                          aria-hidden="true"
-                        />
+                        <img src={categoryIcon} alt="" className="w-5 h-5 shrink-0" aria-hidden="true" />
                         <div className="flex-1 min-h-[52px] flex flex-col justify-center items-start overflow-hidden">
                           <div className="self-stretch px-4 py-2.5 rounded-xl inline-flex justify-start items-center gap-3">
                             <div className="flex-1 inline-flex flex-col justify-start items-start">
@@ -169,11 +159,7 @@ export const FoodDiaryPage = () => {
                     ))}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsRecordDialogOpen(true)}
-                    className="self-stretch h-12 inline-flex justify-center items-center"
-                  >
+                  <button type="button" onClick={() => setIsRecordDialogOpen(true)} className="self-stretch h-12 inline-flex justify-center items-center">
                     <div className="flex-1 bg-lightgreen-adarkgreen rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden hover:opacity-90 transition-opacity">
                       <div className="self-stretch px-4 py-2.5 inline-flex justify-center items-center gap-2">
                         <IconAddRecord className="!relative !w-5 !h-5" />
@@ -194,23 +180,23 @@ export const FoodDiaryPage = () => {
                           Итого за день
                         </div>
                         <div className="text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">
-                          1000 ккал
+                          {totalCalories} ккал
                         </div>
                         <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-inter leading-5">
-                          из 1500 ккал · 50%
+                          из {targetCalories} ккал · {percent}%
                         </div>
 
                         <div className="self-stretch inline-flex justify-between items-center mt-2">
                           <div className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Белки</div>
-                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">75 / 120 г</div>
+                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">75 / {targetProteins} г</div>
                         </div>
                         <div className="self-stretch inline-flex justify-between items-center">
                           <div className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Жиры</div>
-                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">45 / 65 г</div>
+                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">45 / {targetFats} г</div>
                         </div>
                         <div className="self-stretch inline-flex justify-between items-center">
                           <div className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Углеводы</div>
-                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">118 / 220 г</div>
+                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">118 / {targetCarbs} г</div>
                         </div>
                       </div>
                     </div>
@@ -222,52 +208,25 @@ export const FoodDiaryPage = () => {
         </div>
 
         {isRecordDialogOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6"
-            role="presentation"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) closeDialog();
-            }}
-          >
-            <section
-              className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="record-dialog-title"
-            >
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
+            <section className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="record-dialog-title">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <h2
-                    id="record-dialog-title"
-                    className="font-m3-headline-large text-[#181d18] text-xl"
-                  >
+                  <h2 id="record-dialog-title" className="font-m3-headline-large text-[#181d18] text-xl">
                     Добавить продукт
                   </h2>
                   <p className="mt-2 text-sm text-lightgreen-adarkgreen">
                     Найдите продукт в базе или добавьте свой.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={closeDialog}
-                  className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen"
-                  aria-label="Закрыть окно"
-                >
+                <button type="button" onClick={closeDialog} className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen" aria-label="Закрыть окно">
                   ×
                 </button>
               </div>
 
               <div className="mt-6 flex flex-col gap-3">
-                <input
-                  type="text"
-                  placeholder="Поиск продукта..."
-                  className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-sm text-[#181d18] outline-none focus:ring-2 focus:ring-lightgreen-adarkgreen"
-                />
-                <Link
-                  to="/food-diary/add"
-                  onClick={closeDialog}
-                  className="w-full rounded-xl bg-lightgreen-alightorange px-4 py-3 text-center text-sm font-medium text-black transition-colors hover:opacity-90 block"
-                >
+                <input type="text" placeholder="Поиск продукта..." className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-sm text-[#181d18] outline-none focus:ring-2 focus:ring-lightgreen-adarkgreen" />
+                <Link to="/food-diary/add" onClick={closeDialog} className="w-full rounded-xl bg-lightgreen-alightorange px-4 py-3 text-center text-sm font-medium text-black transition-colors hover:opacity-90 block">
                   Создать свой продукт
                 </Link>
               </div>
@@ -307,12 +266,7 @@ export const FoodDiaryPage = () => {
               {meal.items.length > 0 ? (
                 meal.items.map((item, i) => (
                   <div key={i} className="px-4 py-2.5 flex items-center gap-3 border-b border-[#c1c9be]/30 last:border-0">
-                    <img
-                      src={categoryIcon}
-                      alt=""
-                      className="w-5 h-5 shrink-0"
-                      aria-hidden="true"
-                    />
+                    <img src={categoryIcon} alt="" className="w-5 h-5 shrink-0" aria-hidden="true" />
                     <div className="flex-1 flex flex-col gap-[3px]">
                       <div className="text-[#181d18] text-base font-semibold font-inter">{item.name}</div>
                       <div className="text-gray-500 text-xs font-normal font-inter">{item.weight}</div>
@@ -331,15 +285,12 @@ export const FoodDiaryPage = () => {
 
         <div className="mt-4 p-4 bg-lightgreen-adarkgreen rounded-2xl flex justify-between items-center">
           <div className="text-white text-base font-semibold font-inter">Всего за день</div>
-          <div className="text-white text-base font-bold font-inter">1000 ккал</div>
+          <div className="text-white text-base font-bold font-inter">{totalCalories} ккал</div>
         </div>
       </div>
 
       <div className="w-full bg-white border-t border-[#c1c9be] flex flex-col relative">
-        <button
-          onClick={() => setIsRecordDialogOpen(true)}
-          className="absolute -top-6 right-5 w-12 h-12 bg-lightgreen-adarkorange rounded-2xl shadow-lg flex items-center justify-center z-10"
-        >
+        <button onClick={() => setIsRecordDialogOpen(true)} className="absolute -top-6 right-5 w-12 h-12 bg-lightgreen-adarkorange rounded-2xl shadow-lg flex items-center justify-center z-10">
           <IconAddRecord className="!relative !w-6 !h-6" />
         </button>
 
@@ -375,52 +326,25 @@ export const FoodDiaryPage = () => {
       </div>
 
       {isRecordDialogOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeDialog();
-          }}
-        >
-          <section
-            className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="record-dialog-title-mobile"
-          >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
+          <section className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="record-dialog-title-mobile">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2
-                  id="record-dialog-title-mobile"
-                  className="font-m3-headline-large text-[#181d18] text-xl"
-                >
+                <h2 id="record-dialog-title-mobile" className="font-m3-headline-large text-[#181d18] text-xl">
                   Добавить продукт
                 </h2>
                 <p className="mt-2 text-sm text-lightgreen-adarkgreen">
                   Найдите продукт в базе или добавьте свой.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={closeDialog}
-                className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen"
-                aria-label="Закрыть окно"
-              >
+              <button type="button" onClick={closeDialog} className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen" aria-label="Закрыть окно">
                 ×
               </button>
             </div>
 
             <div className="mt-6 flex flex-col gap-3">
-              <input
-                type="text"
-                placeholder="Поиск продукта..."
-                className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-sm text-[#181d18] outline-none"
-              />
-              <Link
-                to="/food-diary/add"
-                onClick={closeDialog}
-                className="w-full rounded-xl bg-lightgreen-alightorange px-4 py-3 text-center text-sm font-medium text-black transition-colors hover:opacity-90 block"
-              >
+              <input type="text" placeholder="Поиск продукта..." className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-sm text-[#181d18] outline-none" />
+              <Link to="/food-diary/add" onClick={closeDialog} className="w-full rounded-xl bg-lightgreen-alightorange px-4 py-3 text-center text-sm font-medium text-black transition-colors hover:opacity-90 block">
                 Создать свой продукт
               </Link>
             </div>

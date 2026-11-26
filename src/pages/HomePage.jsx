@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useMediaQuery } from "./useMediaQuery";
 import { Link } from "react-router-dom";
+import { getHealthProfile } from "../api/diary";
 import { IconAddRecord } from "../assets/IconAddRecord";
 import { MetricCard } from "./MetricCard";
 import Sidebar from "./Sidebar";
@@ -12,18 +13,40 @@ import bottomIcon from "../assets/mobile_bottom.svg";
 export const HomePage = () => {
   const [isRecordDialogOpen, setIsRecordDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [profile, setProfile] = useState(null);
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        const data = await getHealthProfile();
+        setProfile(data);
+      } catch (err) {
+        console.error("Не удалось загрузить профиль", err);
+      }
+    };
+    fetchProfile();
+  }, []);
+
   const closeDialog = () => setIsRecordDialogOpen(false);
+
+  const targetCalories = profile ? Math.round((profile.min_target_calories + profile.max_target_calories) / 2) : 2000;
+  const currentCalories = 1450; 
+  const remainingCalories = targetCalories - currentCalories;
+  const caloriePercent = (currentCalories / targetCalories) * 100;
+
+  const targetProteins = profile ? profile.target_proteins : 120;
+  const currentProteins = 75;
+  const proteinPercent = (currentProteins / targetProteins) * 100;
+
+  const targetFats = profile ? profile.target_fats : 65;
+  const currentFats = 45;
+  const fatPercent = (currentFats / targetFats) * 100;
 
   if (isDesktop) {
     return (
       <>
-        <div
-          className="flex min-h-screen items-start relative bg-[#f7fbf2]"
-          data-m3-mode="green-LT"
-          data-shape-mode="baseline"
-        >
+        <div className="flex min-h-screen items-start relative bg-[#f7fbf2]" data-m3-mode="green-LT" data-shape-mode="baseline">
           <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebarOpen((v) => !v)} />
 
           <div className="flex flex-col items-start relative flex-1 grow">
@@ -42,8 +65,6 @@ export const HomePage = () => {
                   type="button"
                   onClick={() => setIsRecordDialogOpen(true)}
                   className="inline-flex bg-lightgreen-adarkorange rounded-[100px] flex-col items-center justify-center relative overflow-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
-                  aria-haspopup="dialog"
-                  aria-expanded={isRecordDialogOpen}
                 >
                   <span className="inline-flex items-center justify-center gap-2 px-4 py-2.5">
                     <IconAddRecord className="!relative !w-5 !h-5" />
@@ -54,11 +75,7 @@ export const HomePage = () => {
                 </button>
               </div>
 
-              <button
-                type="button"
-                className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-[22px] overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
-                aria-label="Профиль пользователя"
-              >
+              <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-[22px] overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
                 <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                   А
                 </span>
@@ -73,16 +90,15 @@ export const HomePage = () => {
                       <div
                         className="relative flex items-center justify-center w-[130px] h-[130px] rounded-full"
                         style={{
-                          background:
-                            "conic-gradient(var(--lightgreen-adarkorange) 0% 27.5%, var(--lightgreen-adarkgreen) 27.5% 100%)",
+                          background: `conic-gradient(var(--lightgreen-adarkorange) 0% ${100 - caloriePercent}%, var(--lightgreen-adarkgreen) ${100 - caloriePercent}% 100%)`,
                         }}
                       >
                         <div className="absolute inset-[24px] bg-[#f1f5ec] rounded-full flex flex-col items-center justify-center">
                           <span className="font-m3-headline-medium text-3xl text-lightgreen-adarkgreen">
-                            1450
+                            {currentCalories}
                           </span>
                           <span className="text-[10px] text-gray-500">
-                            из 2000 ккал
+                            из {targetCalories} ккал
                           </span>
                         </div>
                       </div>
@@ -93,31 +109,25 @@ export const HomePage = () => {
                             Осталось употребить
                           </p>
                           <p className="text-xl font-medium text-[#181d18]">
-                            550 ккал
+                            {remainingCalories} ккал
                           </p>
                         </div>
                         <div className="flex flex-col gap-2">
                           <div className="flex justify-between text-xs text-gray-600">
                             <span>Белки</span>
-                            <span>75 г из 120 г</span>
+                            <span>{currentProteins} г из {targetProteins} г</span>
                           </div>
                           <div className="w-full h-2 bg-lightgreen-alightgreen rounded-full">
-                            <div
-                              className="h-full bg-lightgreen-adarkgreen rounded-full"
-                              style={{ width: "62%" }}
-                            />
+                            <div className="h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: `${proteinPercent}%` }} />
                           </div>
                         </div>
                         <div className="flex flex-col gap-2">
                           <div className="flex justify-between text-xs text-gray-600">
                             <span>Жиры</span>
-                            <span>45 г из 65 г</span>
+                            <span>{currentFats} г из {targetFats} г</span>
                           </div>
                           <div className="w-full h-2 bg-lightgreen-alightgreen rounded-full">
-                            <div
-                              className="h-full bg-lightgreen-adarkgreen rounded-full"
-                              style={{ width: "70%" }}
-                            />
+                            <div className="h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: `${fatPercent}%` }} />
                           </div>
                         </div>
                       </div>
@@ -188,7 +198,7 @@ export const HomePage = () => {
                       Текущий вес
                     </h2>
                     <p className="font-m3-headline-medium text-[#181d18] mb-1">
-                      68.4 кг
+                      {profile ? profile.weight.toFixed(1) : "68.4"} кг
                     </p>
                     <p className="text-xs text-lightgreen-adarkgreen">
                       -1.1 кг за 30 дней
@@ -203,10 +213,7 @@ export const HomePage = () => {
                       Осталось выпить 800 мл воды и пройти 3,000 шагов.
                     </p>
                     <div className="w-full h-2 bg-lightgreen-alightgreen rounded-full relative">
-                      <div
-                        className="absolute top-0 left-0 h-full bg-lightgreen-adarkgreen rounded-full"
-                        style={{ width: "40%" }}
-                      />
+                      <div className="absolute top-0 left-0 h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: "40%" }} />
                     </div>
                     <div className="flex justify-between text-[10px] text-gray-400 mt-1">
                       <span>1000</span>
@@ -220,48 +227,24 @@ export const HomePage = () => {
         </div>
 
         {isRecordDialogOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6"
-            role="presentation"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) closeDialog();
-            }}
-          >
-            <section
-              className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="record-dialog-title"
-            >
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
+            <section className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="record-dialog-title">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <h2
-                    id="record-dialog-title"
-                    className="font-m3-headline-large text-[#181d18] text-xl"
-                  >
+                  <h2 id="record-dialog-title" className="font-m3-headline-large text-[#181d18] text-xl">
                     Добавить запись
                   </h2>
                   <p className="mt-2 text-sm text-lightgreen-adarkgreen">
                     Выберите тип записи для сегодняшнего дня.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={closeDialog}
-                  className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen"
-                  aria-label="Закрыть окно"
-                >
+                <button type="button" onClick={closeDialog} className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen" aria-label="Закрыть окно">
                   ×
                 </button>
               </div>
               <div className="mt-6 grid gap-3">
                 {["Питание", "Вода", "Тренировка"].map((label) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={closeDialog}
-                    className="rounded-xl bg-[#f1f5ec] px-4 py-3 text-left text-sm text-lightgreen-adarkgreen transition-colors hover:bg-lightgreen-alightgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen"
-                  >
+                  <button key={label} type="button" onClick={closeDialog} className="rounded-xl bg-[#f1f5ec] px-4 py-3 text-left text-sm text-lightgreen-adarkgreen transition-colors hover:bg-lightgreen-alightgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen">
                     {label}
                   </button>
                 ))}
@@ -297,16 +280,15 @@ export const HomePage = () => {
             <div
               className="absolute inset-0 rounded-full"
               style={{
-                background:
-                  "conic-gradient(var(--lightgreen-adarkorange) 0% 27.5%, var(--lightgreen-adarkgreen) 27.5% 100%)",
+                background: `conic-gradient(var(--lightgreen-adarkorange) 0% ${100 - caloriePercent}%, var(--lightgreen-adarkgreen) ${100 - caloriePercent}% 100%)`,
               }}
             />
             <div className="absolute inset-[16px] bg-[#f1f5ec] rounded-full flex flex-col items-center justify-center">
               <div className="text-[#181d18] text-xl font-bold font-inter">
-                1450
+                {currentCalories}
               </div>
               <div className="text-gray-500 text-[8px] font-normal font-inter">
-                из 2000 ккал
+                из {targetCalories} ккал
               </div>
             </div>
           </div>
@@ -317,7 +299,7 @@ export const HomePage = () => {
                 Осталось употребить
               </div>
               <div className="text-lightgreen-adarkgreen text-2xl font-normal font-roboto leading-8">
-                550 ккал
+                {remainingCalories} ккал
               </div>
             </div>
 
@@ -325,14 +307,11 @@ export const HomePage = () => {
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 font-normal font-inter">Белки</span>
                 <span className="text-[#181d18] font-semibold font-inter">
-                  75 г из 120 г
+                  {currentProteins} г из {targetProteins} г
                 </span>
               </div>
               <div className="w-full h-2 bg-lightgreen-alightgreen rounded-full">
-                <div
-                  className="h-full bg-lightgreen-adarkgreen rounded-full"
-                  style={{ width: "62%" }}
-                />
+                <div className="h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: `${proteinPercent}%` }} />
               </div>
             </div>
 
@@ -340,14 +319,11 @@ export const HomePage = () => {
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 font-normal font-inter">Жиры</span>
                 <span className="text-[#181d18] font-semibold font-inter">
-                  45 г из 65 г
+                  {currentFats} г из {targetFats} г
                 </span>
               </div>
               <div className="w-full h-2 bg-lightgreen-alightgreen rounded-full">
-                <div
-                  className="h-full bg-lightgreen-adarkgreen rounded-full"
-                  style={{ width: "70%" }}
-                />
+                <div className="h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: `${fatPercent}%` }} />
               </div>
             </div>
           </div>
@@ -392,7 +368,7 @@ export const HomePage = () => {
               </div>
             </div>
             <div className="text-lightgreen-adarkgreen text-xl font-bold font-inter">
-              68.4 кг
+              {profile ? profile.weight.toFixed(1) : "68.4"} кг
             </div>
           </div>
         </div>
