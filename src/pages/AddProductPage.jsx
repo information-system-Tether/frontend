@@ -1,57 +1,68 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { getBaseProducts } from "../api/diary";
 import Sidebar from "./Sidebar";
 import categoryIcon from "../assets/Category-icon.svg";
 import allIcon from "../assets/all.svg";
 
-const products = [
-  {
-    id: 1,
-    name: "Куриная грудка",
-    kcal: "137 ккал / 100 г",
-    macros: "белки: 35,4 • жиры: 2,3 • углеводы: 0,5",
-    favorite: true,
-  },
-  {
-    id: 2,
-    name: "Яблоко красное",
-    kcal: "52 ккал / 100 г",
-    macros: "7,5 / 4,3 / 37,5",
-    favorite: false,
-  },
-  {
-    id: 3,
-    name: "Творог 5%",
-    kcal: "121 ккал / 100 г",
-    macros: "15,5 / 2,3 / 8,9",
-    favorite: true,
-  },
-  {
-    id: 4,
-    name: "Банан",
-    kcal: "89 ккал / 100 г",
-    macros: "3,41 / 4,3 / 37,5",
-    favorite: false,
-  },
-  {
-    id: 5,
-    name: "Гречка отварная",
-    kcal: "110 ккал / 100 г",
-    macros: "17,5 / 4,3 / 37,5",
-    favorite: false,
-  },
-];
-
 export default function AddProductPage() {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [selectedId, setSelectedId] = useState(1);
-  const [portion, setPortion] = useState(150);
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
-  const selected = products.find((p) => p.id === selectedId) ?? products[0];
-  const totalKcal = Math.round((parseInt(selected.kcal, 10) * portion) / 100);
+  const [products, setProducts] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [portion, setPortion] = useState(100);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const data = await getBaseProducts();
+        setProducts(data);
+        if (data.length > 0) {
+          setSelectedProduct(data[0]);
+        }
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchProducts();
+  }, []);
+
+  const filteredProducts = products.filter((p) =>
+    p.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const handleSelectProduct = (product) => {
+    setSelectedProduct(product);
+  };
+
+  const calcValue = (valuePer100g) => {
+    return ((valuePer100g * portion) / 100).toFixed(1);
+  };
+
+  const totalKcal = selectedProduct ? Math.round((selectedProduct.calories * portion) / 100) : 0;
+  const totalProteins = selectedProduct ? calcValue(selectedProduct.proteins) : "0";
+  const totalFats = selectedProduct ? calcValue(selectedProduct.fats) : "0";
+  const totalCarbs = selectedProduct ? calcValue(selectedProduct.carbs) : "0";
+
+  if (isLoading) {
+    return <div className="flex min-h-screen items-center justify-center bg-[#f7fbf2]">Загрузка каталога...</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f7fbf2] text-red-500">
+        {error}
+      </div>
+    );
+  }
 
   if (isDesktop) {
     return (
@@ -106,7 +117,9 @@ export default function AddProductPage() {
                   <div className="flex-1 self-stretch px-5 flex justify-start items-center gap-2.5">
                     <input
                       type="text"
-                      placeholder="Поиск по 12 480 продуктам"
+                      placeholder="Поиск продуктов..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full bg-transparent outline-none text-[#4a5246] placeholder:text-[#4a5246] text-base font-['Inter'] tracking-wide"
                     />
                   </div>
@@ -143,18 +156,18 @@ export default function AddProductPage() {
                     Все продукты
                   </div>
                   <div className="text-lightgreen-adarkgreen text-xs font-normal font-['Inter']">
-                    Показано 5 из 12 480
+                    Показано {filteredProducts.length} из {products.length}
                   </div>
                 </div>
 
                 <div className="self-stretch rounded-2xl outline outline-1 outline-offset-[-1px] outline-[#c1c9be] flex flex-col justify-start items-start overflow-hidden">
-                  {products.map((p) => (
+                  {filteredProducts.map((p) => (
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setSelectedId(p.id)}
+                      onClick={() => handleSelectProduct(p)}
                       className={`self-stretch pl-4 inline-flex justify-start items-center overflow-hidden text-left ${
-                        selectedId === p.id ? "bg-black/5" : ""
+                        selectedProduct?.id === p.id ? "bg-black/5" : ""
                       }`}
                     >
                       <span className="size-5 flex items-center justify-center shrink-0">
@@ -168,13 +181,13 @@ export default function AddProductPage() {
                                 {p.name}
                               </span>
                               <span className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-['Inter'] leading-4">
-                                {p.kcal} • {p.macros}
+                                {p.calories} ккал / 100 г • б: {p.proteins} ж: {p.fats} у: {p.carbs}
                               </span>
                             </span>
                           </span>
                           <span className="min-h-7 inline-flex flex-col justify-center items-start gap-1">
                             <span className="text-right text-[#4a5246] text-sm font-medium font-['Inter'] leading-5 tracking-tight">
-                              {p.favorite ? "★" : "☆"}
+                              ☆
                             </span>
                           </span>
                         </span>
@@ -193,7 +206,7 @@ export default function AddProductPage() {
                         Выбранный продукт
                       </div>
                       <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-['Inter'] leading-5">
-                        {selected.name}
+                        {selectedProduct ? selectedProduct.name : "Не выбран"}
                       </div>
                       <label className="self-stretch h-14 rounded-sm flex flex-col justify-start items-start">
                         <span className="self-stretch flex-1 rounded-sm outline outline-1 outline-offset-[-1px] outline-[#c1c9be] flex flex-col justify-start items-start gap-2.5 relative">
@@ -241,15 +254,15 @@ export default function AddProductPage() {
                       </div>
                       <div className="self-stretch inline-flex justify-between items-center">
                         <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">Белки</span>
-                        <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">29.8 г</span>
+                        <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">{totalProteins} г</span>
                       </div>
                       <div className="self-stretch inline-flex justify-between items-center">
                         <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">Жиры</span>
-                        <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">2.8 г</span>
+                        <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">{totalFats} г</span>
                       </div>
                       <div className="self-stretch inline-flex justify-between items-center">
                         <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">Углеводы</span>
-                        <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">0 г</span>
+                        <span className="text-lightgreen-adarkgreen text-sm font-normal font-['Inter']">{totalCarbs} г</span>
                       </div>
                     </div>
                   </div>
@@ -293,6 +306,8 @@ export default function AddProductPage() {
               <input
                 type="text"
                 placeholder="Поиск продуктов..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-transparent outline-none text-[#4a5246] placeholder:text-[#4a5246] text-base font-['Inter'] tracking-wide"
               />
             </div>
@@ -322,13 +337,13 @@ export default function AddProductPage() {
         </div>
 
         <div className="w-full rounded-2xl border border-[#c1c9be] flex flex-col overflow-hidden mb-4">
-          {products.map((p) => (
+          {filteredProducts.map((p) => (
             <button
               key={p.id}
               type="button"
-              onClick={() => setSelectedId(p.id)}
+              onClick={() => handleSelectProduct(p)}
               className={`w-full pl-4 flex items-center text-left border-b border-[#c1c9be]/30 last:border-0 ${
-                selectedId === p.id ? "bg-black/5" : ""
+                selectedProduct?.id === p.id ? "bg-black/5" : ""
               }`}
             >
               <span className="w-5 h-5 flex items-center justify-center shrink-0">
@@ -339,10 +354,10 @@ export default function AddProductPage() {
                   <span className="flex-1 flex flex-col gap-[3px]">
                     <span className="text-[#181d18] text-base font-semibold font-inter">{p.name}</span>
                     <span className="text-lightgreen-adarkgreen text-xs font-normal font-inter leading-4">
-                      {p.kcal} • {p.macros}
+                      {p.calories} ккал / 100 г
                     </span>
                   </span>
-                  <span className="text-[#4a5246] text-sm font-medium font-inter">{p.favorite ? "★" : "☆"}</span>
+                  <span className="text-[#4a5246] text-sm font-medium font-inter">☆</span>
                 </span>
               </span>
             </button>
@@ -352,7 +367,9 @@ export default function AddProductPage() {
         <div className="w-full p-4 bg-lightgreen-alightgreen rounded-2xl flex flex-col gap-4 mt-6">
           <div className="flex flex-col gap-1">
             <span className="text-[#181d18] text-2xl font-normal font-roboto leading-8">Выбранный продукт</span>
-            <span className="text-lightgreen-adarkgreen text-sm font-semibold font-inter line-clamp-1">{selected.name}</span>
+            <span className="text-lightgreen-adarkgreen text-sm font-semibold font-inter line-clamp-1">
+              {selectedProduct ? selectedProduct.name : "Не выбран"}
+            </span>
           </div>
           
           <label className="w-full h-14 rounded-sm flex flex-col justify-start relative">

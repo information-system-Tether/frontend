@@ -57,3 +57,18 @@ export const updateHealthProfile = async (data) => {
 
   return response.json();
 };
+
+export const getBaseProducts = async () => {
+  const response = await fetch(`${DIARY_URL}/products/base`, {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error("Ошибка загрузки продуктов");
+  }
+
+  return response.json();
+};
