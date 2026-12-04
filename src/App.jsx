@@ -11,6 +11,7 @@ import WaterBalancePage from './pages/WaterBalancePage';
 import WeightDynamicsPage from './pages/WeightDynamicsPage';
 import ProfilePage from './pages/ProfilePage';
 import OnboardingPage from './pages/OnboardingPage';
+import KnowledgeBasePage from './pages/KnowledgeBasePage';
 
 export default function App() {
   return (
@@ -18,9 +19,9 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/onboarding" element={<OnboardingPage />} />
 
         <Route element={<PrivateRoute />}>
+          <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/" element={<Navigate to="/home" replace />} />
           <Route path="/home" element={<HomePage />} />
           <Route path="/food-diary" element={<FoodDiaryPage />} />
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="/water" element={<WaterBalancePage />} />
           <Route path="/weight" element={<WeightDynamicsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/knowledge" element={<KnowledgeBasePage />} />
         </Route>
 
         <Route path="*" element={<div className="p-8 text-center">404 — Страница не найдена</div>} />

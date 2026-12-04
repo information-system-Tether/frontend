@@ -6,6 +6,7 @@ const menuItems = [
   { to: '/workouts', label: 'Тренировки' },
   { to: '/water', label: 'Вода' },
   { to: '/weight', label: 'Вес' },
+  { to: '/knowledge', label: 'База знаний' },
   { to: '/profile', label: 'Профиль' },
 ];
 

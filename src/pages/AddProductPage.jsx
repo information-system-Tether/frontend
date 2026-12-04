@@ -1,7 +1,14 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { getBaseProducts } from "../api/diary";
+import {
+  addEntry,
+  addFavorite,
+  getBaseProducts,
+  getFavorites,
+  removeFavorite,
+} from "../api/diary";
+import { formatDayMonth, todayISO } from "../utils/date";
 import Sidebar from "./Sidebar";
 import categoryIcon from "../assets/Category-icon.svg";
 import allIcon from "../assets/all.svg";
@@ -12,35 +19,112 @@ export default function AddProductPage() {
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
   const [products, setProducts] = useState([]);
+  const [favorites, setFavorites] = useState([]);
+  const [activeTab, setActiveTab] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [portion, setPortion] = useState(100);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState("");
+  const [addError, setAddError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
     const fetchProducts = async () => {
       try {
-        const data = await getBaseProducts();
-        setProducts(data);
-        if (data.length > 0) {
-          setSelectedProduct(data[0]);
+        const [productData, favoriteData] = await Promise.all([
+          getBaseProducts(),
+          getFavorites().catch(() => []),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+
+        setProducts(productData);
+        setFavorites(favoriteData);
+        if (productData.length > 0) {
+          setSelectedProduct(productData[0]);
         }
       } catch (err) {
-        setError(err.message);
+        if (!cancelled) {
+          setError(err.message);
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
+
     fetchProducts();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const filteredProducts = products.filter((p) =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
+  const favoritesByProduct = new Map(
+    favorites
+      .filter((favorite) => favorite.base_product_id != null)
+      .map((favorite) => [favorite.base_product_id, favorite])
+  );
+
+  const favoriteProducts = products.filter((product) => favoritesByProduct.has(product.id));
+  const sourceProducts = activeTab === "favorites" ? favoriteProducts : products;
+  const filteredProducts = sourceProducts.filter((product) =>
+    product.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const handleSelectProduct = (product) => {
     setSelectedProduct(product);
+    setAddError("");
+  };
+
+  const handleToggleFavorite = async (product) => {
+    const favorite = favoritesByProduct.get(product.id);
+
+    try {
+      if (favorite) {
+        await removeFavorite(favorite.id);
+        setFavorites((current) => current.filter((item) => item.id !== favorite.id));
+      } else {
+        const created = await addFavorite({ base_product_id: product.id });
+        setFavorites((current) => [...current, created]);
+      }
+    } catch (err) {
+      setAddError(err.message);
+    }
+  };
+
+  const handleAddToDiary = async () => {
+    if (!selectedProduct) {
+      setAddError("Выберите продукт из каталога");
+      return;
+    }
+
+    const grams = Number(portion);
+    if (!Number.isFinite(grams) || grams <= 0) {
+      setAddError("Укажите вес порции больше 0 грамм");
+      return;
+    }
+
+    setAddError("");
+    setIsAdding(true);
+
+    try {
+      await addEntry(todayISO(), {
+        base_product_id: selectedProduct.id,
+        quantity_grams: grams,
+      });
+      navigate("/food-diary");
+    } catch (err) {
+      setAddError(err.message);
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   const calcValue = (valuePer100g) => {
@@ -51,6 +135,7 @@ export default function AddProductPage() {
   const totalProteins = selectedProduct ? calcValue(selectedProduct.proteins) : "0";
   const totalFats = selectedProduct ? calcValue(selectedProduct.fats) : "0";
   const totalCarbs = selectedProduct ? calcValue(selectedProduct.carbs) : "0";
+  const today = todayISO();
 
   if (isLoading) {
     return <div className="flex min-h-screen items-center justify-center bg-[#f7fbf2]">Загрузка каталога...</div>;
@@ -87,7 +172,7 @@ export default function AddProductPage() {
                 Добавить продукт
               </h1>
               <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">
-                Дневник питания · Сегодня, 25 октября
+                Дневник питания · Сегодня, {formatDayMonth(today)}
               </p>
             </div>
             <button
@@ -127,8 +212,8 @@ export default function AddProductPage() {
               </div>
 
               <div className="w-72 h-12 flex justify-center items-center">
-                <button type="button" className="flex-1 h-12 py-1 flex justify-center items-center">
-                  <span className="flex-1 self-stretch bg-lightgreen-alightorange rounded-l-[100px] outline outline-1 outline-offset-[-1px] outline-lightgreen-adarkorange inline-flex flex-col justify-center items-center overflow-hidden">
+                <button type="button" onClick={() => setActiveTab("all")} className="flex-1 h-12 py-1 flex justify-center items-center">
+                  <span className={`flex-1 self-stretch rounded-l-[100px] outline outline-1 outline-offset-[-1px] inline-flex flex-col justify-center items-center overflow-hidden ${activeTab === "all" ? "bg-lightgreen-alightorange outline-lightgreen-adarkorange" : "outline-[#c1c9be]"}`}>
                     <span className="self-stretch flex-1 px-3 py-2.5 inline-flex justify-center items-center gap-2">
                       <img src={allIcon} alt="" className="w-4 h-4" aria-hidden="true" />
                       <span className="text-center text-lightgreen-adarkgreen text-sm font-medium font-['Inter'] leading-5 tracking-tight">
@@ -137,8 +222,8 @@ export default function AddProductPage() {
                     </span>
                   </span>
                 </button>
-                <button type="button" className="flex-1 h-12 py-1 flex justify-center items-center">
-                  <span className="flex-1 self-stretch rounded-r-[100px] outline outline-1 outline-offset-[-1px] outline-[#c1c9be] inline-flex flex-col justify-center items-center gap-2.5 overflow-hidden">
+                <button type="button" onClick={() => setActiveTab("favorites")} className="flex-1 h-12 py-1 flex justify-center items-center">
+                  <span className={`flex-1 self-stretch rounded-r-[100px] outline outline-1 outline-offset-[-1px] inline-flex flex-col justify-center items-center gap-2.5 overflow-hidden ${activeTab === "favorites" ? "bg-lightgreen-alightorange outline-lightgreen-adarkorange" : "outline-[#c1c9be]"}`}>
                     <span className="self-stretch flex-1 px-3 py-2.5 inline-flex justify-center items-center gap-2">
                       <span className="text-center text-[#181d18] text-sm font-medium font-['Inter'] leading-5 tracking-tight">
                         Избранное
@@ -156,7 +241,7 @@ export default function AddProductPage() {
                     Все продукты
                   </div>
                   <div className="text-lightgreen-adarkgreen text-xs font-normal font-['Inter']">
-                    Показано {filteredProducts.length} из {products.length}
+                    Показано {filteredProducts.length} из {sourceProducts.length}
                   </div>
                 </div>
 
@@ -186,8 +271,24 @@ export default function AddProductPage() {
                             </span>
                           </span>
                           <span className="min-h-7 inline-flex flex-col justify-center items-start gap-1">
-                            <span className="text-right text-[#4a5246] text-sm font-medium font-['Inter'] leading-5 tracking-tight">
-                              ☆
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleToggleFavorite(p);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  handleToggleFavorite(p);
+                                }
+                              }}
+                              className="text-right text-[#4a5246] text-sm font-medium font-['Inter'] leading-5 tracking-tight cursor-pointer"
+                              aria-label={favoritesByProduct.has(p.id) ? "Убрать из избранного" : "Добавить в избранное"}
+                            >
+                              {favoritesByProduct.has(p.id) ? "★" : "☆"}
                             </span>
                           </span>
                         </span>
@@ -199,7 +300,7 @@ export default function AddProductPage() {
 
               <div className="w-96 pt-12 inline-flex flex-col justify-start items-start gap-4">
                 <div className="self-stretch relative rounded-2xl inline-flex justify-start items-start">
-                  <div className="w-96 h-80 left-0 top-0 absolute bg-lightgreen-alightgreen rounded-xl overflow-hidden" />
+                  <div className="w-full h-full inset-0 absolute bg-lightgreen-alightgreen rounded-xl overflow-hidden" />
                   <div className="flex-1 rounded-xl flex justify-start items-start overflow-hidden relative">
                     <div className="flex-1 p-6 inline-flex flex-col justify-start items-start gap-4">
                       <div className="self-stretch text-[#181d18] text-2xl font-normal font-['Inter'] leading-8">
@@ -232,15 +333,26 @@ export default function AddProductPage() {
                       <div className="text-lightgreen-adarkgreen text-xl font-normal font-['Inter']">
                         {totalKcal} ккал
                       </div>
-                      <button type="button" className="self-stretch h-12 inline-flex justify-center items-center">
+                      <button
+                        type="button"
+                        onClick={handleAddToDiary}
+                        disabled={isAdding || !selectedProduct}
+                        className="self-stretch h-12 inline-flex justify-center items-center disabled:opacity-50"
+                      >
                         <span className="flex-1 bg-lightgreen-adarkgreen rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden hover:opacity-90">
                           <span className="self-stretch px-4 py-2.5 inline-flex justify-center items-center gap-2">
                             <span className="text-white text-sm font-medium font-['Inter'] leading-5 tracking-tight">
-                              Добавить в Дневник
+                              {isAdding ? "Добавление..." : "Добавить в Дневник"}
                             </span>
                           </span>
                         </span>
                       </button>
+
+                      {addError && (
+                        <div className="self-stretch text-red-500 text-xs font-inter leading-4">
+                          {addError}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -315,8 +427,8 @@ export default function AddProductPage() {
         </div>
 
         <div className="w-full h-11 flex justify-center items-center mb-4">
-          <button type="button" className="flex-1 h-11 py-1 flex justify-center items-center">
-            <span className="flex-1 self-stretch bg-lightgreen-alightorange rounded-l-[100px] outline outline-1 outline-offset-[-1px] outline-lightgreen-adarkorange inline-flex flex-col justify-center items-center overflow-hidden">
+          <button type="button" onClick={() => setActiveTab("all")} className="flex-1 h-11 py-1 flex justify-center items-center">
+            <span className={`flex-1 self-stretch rounded-l-[100px] outline outline-1 outline-offset-[-1px] inline-flex flex-col justify-center items-center overflow-hidden ${activeTab === "all" ? "bg-lightgreen-alightorange outline-lightgreen-adarkorange" : "outline-[#c1c9be]"}`}>
               <span className="self-stretch flex-1 px-3 py-2.5 inline-flex justify-center items-center gap-2">
                 <img src={allIcon} alt="" className="w-4 h-4" aria-hidden="true" />
                 <span className="text-center text-lightgreen-adarkgreen text-sm font-medium font-['Inter'] leading-5 tracking-tight">
@@ -325,8 +437,8 @@ export default function AddProductPage() {
               </span>
             </span>
           </button>
-          <button type="button" className="flex-1 h-11 py-1 flex justify-center items-center">
-            <span className="flex-1 self-stretch rounded-r-[100px] outline outline-1 outline-offset-[-1px] outline-[#c1c9be] inline-flex flex-col justify-center items-center gap-2.5 overflow-hidden">
+          <button type="button" onClick={() => setActiveTab("favorites")} className="flex-1 h-11 py-1 flex justify-center items-center">
+            <span className={`flex-1 self-stretch rounded-r-[100px] outline outline-1 outline-offset-[-1px] inline-flex flex-col justify-center items-center gap-2.5 overflow-hidden ${activeTab === "favorites" ? "bg-lightgreen-alightorange outline-lightgreen-adarkorange" : "outline-[#c1c9be]"}`}>
               <span className="self-stretch flex-1 px-3 py-2.5 inline-flex justify-center items-center gap-2">
                 <span className="text-center text-[#181d18] text-sm font-medium font-['Inter'] leading-5 tracking-tight">
                   Избранное
@@ -357,7 +469,25 @@ export default function AddProductPage() {
                       {p.calories} ккал / 100 г
                     </span>
                   </span>
-                  <span className="text-[#4a5246] text-sm font-medium font-inter">☆</span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleToggleFavorite(p);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleToggleFavorite(p);
+                      }
+                    }}
+                    className="text-[#4a5246] text-sm font-medium font-inter cursor-pointer"
+                    aria-label={favoritesByProduct.has(p.id) ? "Убрать из избранного" : "Добавить в избранное"}
+                  >
+                    {favoritesByProduct.has(p.id) ? "★" : "☆"}
+                  </span>
                 </span>
               </span>
             </button>
@@ -398,9 +528,18 @@ export default function AddProductPage() {
              </div>
           </div>
 
-          <button type="button" className="w-full h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">
-            Добавить в Дневник
+          <button
+            type="button"
+            onClick={handleAddToDiary}
+            disabled={isAdding || !selectedProduct}
+            className="w-full h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto disabled:opacity-50"
+          >
+            {isAdding ? "Добавление..." : "Добавить в Дневник"}
           </button>
+
+          {addError && (
+            <span className="text-red-500 text-xs font-inter leading-4">{addError}</span>
+          )}
         </div>
       </div>
     </div>

@@ -1,26 +1,30 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
 import { loginUser } from "../api/auth";
+import { validateLogin, validateLoginPassword } from "../utils/authValidation";
 import activeIndicator from "../assets/active-indicator.svg";
 import { Icon } from "../assets/Icon";
 import image from "../assets/image.svg";
 import logotype from "../assets/logotype.svg";
 import humanIcon from "../assets/human.svg"; 
 
-const initialFormValues = {
-  email: "",
-  password: "",
-};
-
 export const LoginPage = () => {
-  const [formValues, setFormValues] = useState(initialFormValues);
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = location.state?.from?.pathname || "/home";
+
+  const [formValues, setFormValues] = useState(() => ({
+    login: location.state?.login || "",
+    password: "",
+  }));
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [notice] = useState(() =>
+    location.state?.registered ? "Аккаунт создан. Войдите, чтобы продолжить." : ""
+  );
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -34,11 +38,24 @@ export const LoginPage = () => {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+
+    const loginError = validateLogin(formValues.login);
+    if (loginError) {
+      setError(loginError);
+      return;
+    }
+
+    const passwordError = validateLoginPassword(formValues.password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      await loginUser(formValues.email, formValues.password);
-      navigate("/home"); 
+      await loginUser(formValues.login, formValues.password);
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -99,21 +116,21 @@ export const LoginPage = () => {
                     <div className="flex flex-col h-12 items-start justify-center px-0 py-1 relative flex-1 grow">
                       <div className="flex items-center relative self-stretch w-full flex-[0_0_auto]">
                         <label
-                          htmlFor="email-desktop"
+                          htmlFor="login-desktop"
                           className="relative flex-1 mt-[-1.00px] font-m3-body-small text-[#424940]"
                         >
-                          Электронная почта
+                          Логин пользователя
                         </label>
                       </div>
                       <input
-                        id="email-desktop"
-                        name="email"
+                        id="login-desktop"
+                        name="login"
                         className="relative self-stretch w-full border-[none] [background:none] mt-[-1.00px] font-m3-body-large text-[#181d18] p-0"
-                        placeholder="username@email.com"
-                        type="email"
-                        value={formValues.email}
+                        placeholder="Alex"
+                        type="text"
+                        value={formValues.login}
                         onChange={handleChange}
-                        autoComplete="email"
+                        autoComplete="username"
                         required
                       />
                     </div>
@@ -175,6 +192,10 @@ export const LoginPage = () => {
                 <div className="text-red-500 text-sm font-inter">{error}</div>
               )}
 
+              {notice && !error && (
+                <div className="text-lightgreen-adarkgreen text-sm font-inter">{notice}</div>
+              )}
+
               <div className="flex h-12 items-center justify-center relative self-stretch w-full">
                 <button
                   className="flex-1 grow bg-lightgreen-adarkorange flex flex-col items-center justify-center relative rounded-[100px] overflow-hidden disabled:opacity-50"
@@ -188,12 +209,12 @@ export const LoginPage = () => {
                   </span>
                 </button>
               </div>
-              <a
+              <Link
                 className="relative self-stretch font-inter font-semibold text-lightgreen-adarkgreen text-sm text-center tracking-[0] leading-[normal]"
-                href="/register"
+                to="/register"
               >
                 Зарегистрироваться
-              </a>
+              </Link>
             </form>
             <a
               className="relative self-stretch font-inter font-normal text-lightgreen-adarkgreen text-sm text-center tracking-[0] leading-[normal]"
@@ -228,15 +249,16 @@ export const LoginPage = () => {
                   <div className="self-stretch flex-1 px-4 py-1 rounded-t-md inline-flex justify-start items-start">
                     <div className="flex-1 h-12 py-1 inline-flex flex-col justify-center items-start">
                       <div className="self-stretch inline-flex justify-start items-center">
-                        <div className="flex-1 justify-start text-gray-500 text-[11px] font-normal font-roboto tracking-wide">Электронная почта</div>
+                        <div className="flex-1 justify-start text-gray-500 text-[11px] font-normal font-roboto tracking-wide">Логин</div>
                       </div>
                       <div className="self-stretch inline-flex justify-start items-center">
                         <input
-                          type="email"
-                          name="email"
-                          value={formValues.email}
+                          type="text"
+                          name="login"
+                          value={formValues.login}
                           onChange={handleChange}
-                          placeholder="username@email.com"
+                          placeholder="Alex"
+                          autoComplete="username"
                           className="w-full bg-transparent text-[#181d18] text-base font-normal font-roboto leading-6 tracking-wide outline-none"
                         />
                       </div>
@@ -281,6 +303,10 @@ export const LoginPage = () => {
               {error && (
                 <div className="text-red-500 text-sm font-inter w-full text-center">{error}</div>
               )}
+
+              {notice && !error && (
+                <div className="text-lightgreen-adarkgreen text-sm font-inter w-full text-center">{notice}</div>
+              )}
               
               <div className="self-stretch h-12 inline-flex justify-center items-center mt-2">
                 <button
@@ -296,9 +322,9 @@ export const LoginPage = () => {
                 </button>
               </div>
               
-              <a href="/register" className="self-stretch text-center justify-start text-lightgreen-adarkgreen text-sm font-semibold font-inter mt-2">
+              <Link to="/register" className="self-stretch text-center justify-start text-lightgreen-adarkgreen text-sm font-semibold font-inter mt-2">
                 Зарегистрироваться
-              </a>
+              </Link>
             </form>
           </div>
         </div>

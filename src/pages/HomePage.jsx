@@ -1,7 +1,23 @@
 import { useState, useEffect } from "react";
 import { useMediaQuery } from "./useMediaQuery";
-import { Link } from "react-router-dom";
-import { getHealthProfile } from "../api/diary";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  getDiaryDay,
+  getHealthProfile,
+  getSummaryStats,
+  getWeeklyStats,
+} from "../api/diary";
+import { getCurrentUser } from "../api/auth";
+import {
+  formatDateRange,
+  formatTime,
+  formatWeekdayDayMonth,
+  formatWeekdayShort,
+  round0,
+  round1,
+  shiftISODate,
+  todayISO,
+} from "../utils/date";
 import { IconAddRecord } from "../assets/IconAddRecord";
 import { MetricCard } from "./MetricCard";
 import Sidebar from "./Sidebar";
@@ -13,35 +29,110 @@ import bottomIcon from "../assets/mobile_bottom.svg";
 export const HomePage = () => {
   const [isRecordDialogOpen, setIsRecordDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [weekly, setWeekly] = useState(null);
+  const [summary, setSummary] = useState(null);
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const navigate = useNavigate();
+  const today = todayISO();
 
   useEffect(() => {
-    const fetchProfile = async () => {
+    let cancelled = false;
+
+    const fetchData = async () => {
       try {
-        const data = await getHealthProfile();
-        setProfile(data);
+        const [userData, profileData, dayData, weeklyData, summaryData] = await Promise.all([
+          getCurrentUser().catch(() => null),
+          getHealthProfile(),
+          getDiaryDay(today).catch(() => null),
+          getWeeklyStats().catch(() => null),
+          getSummaryStats(30).catch(() => null),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+        if (!profileData) {
+          navigate("/onboarding", { replace: true });
+          return;
+        }
+
+        setUser(userData);
+        setProfile(profileData);
+        setSheet(dayData);
+        setWeekly(weeklyData);
+        setSummary(summaryData);
       } catch (err) {
-        console.error("Не удалось загрузить профиль", err);
+        console.error("Не удалось загрузить данные главной страницы", err);
       }
     };
-    fetchProfile();
-  }, []);
+
+    fetchData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate, today]);
 
   const closeDialog = () => setIsRecordDialogOpen(false);
 
-  const targetCalories = profile ? Math.round((profile.min_target_calories + profile.max_target_calories) / 2) : 2000;
-  const currentCalories = 1450; 
-  const remainingCalories = targetCalories - currentCalories;
-  const caloriePercent = (currentCalories / targetCalories) * 100;
+  const targetCalories = profile
+    ? round0((Number(profile.min_target_calories) + Number(profile.max_target_calories)) / 2)
+    : 2000;
+  const currentCalories = sheet ? round0(sheet.total_calories) : 0;
+  const remainingCalories = Math.max(targetCalories - currentCalories, 0);
+  const caloriePercent = targetCalories
+    ? Math.min(100, Math.round((currentCalories / targetCalories) * 100))
+    : 0;
 
-  const targetProteins = profile ? profile.target_proteins : 120;
-  const currentProteins = 75;
-  const proteinPercent = (currentProteins / targetProteins) * 100;
+  const targetProteins = profile ? round0(profile.target_proteins) : 120;
+  const currentProteins = sheet ? round1(sheet.total_proteins) : 0;
+  const proteinPercent = targetProteins
+    ? Math.min(100, Math.round((currentProteins / targetProteins) * 100))
+    : 0;
 
-  const targetFats = profile ? profile.target_fats : 65;
-  const currentFats = 45;
-  const fatPercent = (currentFats / targetFats) * 100;
+  const targetFats = profile ? round0(profile.target_fats) : 65;
+  const currentFats = sheet ? round1(sheet.total_fats) : 0;
+  const fatPercent = targetFats ? Math.min(100, Math.round((currentFats / targetFats) * 100)) : 0;
+
+  const waterMl = sheet ? round0(Number(sheet.total_water) * 1000) : 0;
+  const waterGoalMl = profile ? round0(Number(profile.target_water) * 1000) : 2000;
+  const waterPercent = waterGoalMl
+    ? Math.min(100, Math.round((waterMl / waterGoalMl) * 100))
+    : 0;
+  const remainingWaterMl = Math.max(waterGoalMl - waterMl, 0);
+
+  const lastWaterEntry = [...(sheet?.entries || [])]
+    .filter((entry) => Number(entry.water) > 0)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+  const lastWaterText = lastWaterEntry
+    ? `+${round0(Number(lastWaterEntry.water) * 1000)} мл в ${formatTime(lastWaterEntry.created_at)}`
+    : `${waterPercent}% дневной цели`;
+
+  const targetSteps = profile ? Number(profile.target_steps) || 0 : 0;
+  const currentWeight = profile ? round1(profile.weight) : 0;
+  const weightDiff = summary?.weight_diff != null ? round1(summary.weight_diff) : null;
+  const weightDiffText =
+    weightDiff === null
+      ? "Нет данных за 30 дней"
+      : `${weightDiff > 0 ? "+" : ""}${weightDiff} кг за 30 дней`;
+
+  const weekDates = Array.from({ length: 7 }, (_, index) => shiftISODate(index - 6));
+  const weeklyByDate = new Map((weekly?.days || []).map((day) => [day.sheet_date, day]));
+  const weekBars = weekDates.map((date) => ({
+    date,
+    label: formatWeekdayShort(date),
+    calories: round0(weeklyByDate.get(date)?.calories || 0),
+  }));
+  const maxWeekCalories = Math.max(...weekBars.map((day) => day.calories), targetCalories, 1);
+  const weekLabel = weekly
+    ? formatDateRange(weekly.start_date, weekly.end_date)
+    : formatDateRange(shiftISODate(-6), today);
+
+  const displayName = user?.login || "друг";
+  const avatarLetter = displayName.charAt(0).toUpperCase();
 
   if (isDesktop) {
     return (
@@ -53,10 +144,10 @@ export const HomePage = () => {
             <header className="flex h-[88px] items-center gap-3 pl-8 pr-10 py-0 relative self-stretch w-full border-b border-[#c1c9be]">
               <div className="flex-1 flex flex-col items-start justify-center">
                 <h1 className="font-m3-headline-large text-[#181d18] truncate">
-                  Привет, Алексей!
+                  Привет, {displayName}!
                 </h1>
                 <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">
-                  Пятница, 25 октября
+                  {formatWeekdayDayMonth(today)}
                 </p>
               </div>
 
@@ -77,7 +168,7 @@ export const HomePage = () => {
 
               <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-[22px] overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
                 <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
-                  А
+                  {avatarLetter}
                 </span>
               </button>
             </header>
@@ -137,22 +228,22 @@ export const HomePage = () => {
                   <div className="flex items-start gap-5 relative self-stretch w-full">
                     <MetricCard
                       title="Вода"
-                      value="1200 / 2000 мл"
-                      subtitle="+250 мл в 11:30"
+                      value={`${waterMl} / ${waterGoalMl} мл`}
+                      subtitle={lastWaterText}
                       icon={metricIcon}
                       iconClassName="relative w-6 h-[26.82px] mt-[-3.82px]"
                     />
                     <MetricCard
                       title="Шаги"
-                      value="7,420"
-                      subtitle="74% от цели"
+                      value="—"
+                      subtitle={`Цель: ${targetSteps.toLocaleString("ru-RU")} шагов`}
                       icon={stepsIcon}
                       iconClassName="relative w-6 h-6 mt-[-1.00px]"
                     />
                     <MetricCard
                       title="Активность"
-                      value="450 ккал"
-                      subtitle="75 минут сегодня"
+                      value="—"
+                      subtitle="Нет данных"
                       icon={metricIcon2}
                       iconClassName="relative w-6 h-[24.49px] mt-[-1.49px]"
                     />
@@ -163,31 +254,30 @@ export const HomePage = () => {
                       <h2 className="font-m3-title-large font-normal text-3xl text-[#181d18]">
                         Баланс недели
                       </h2>
-                      <span className="text-xs text-gray-500">19–25 октября</span>
+                      <span className="text-xs text-gray-500">{weekLabel}</span>
                     </div>
                     <div className="flex items-end justify-between w-full h-[120px] gap-4">
-                      {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map(
-                        (day, idx) => (
+                      {weekBars.map((day) => (
+                        <div
+                          key={day.date}
+                          className="flex flex-col items-center flex-1 h-full justify-end"
+                        >
                           <div
-                            key={day}
-                            className="flex flex-col items-center flex-1 h-full justify-end"
-                          >
-                            <div
-                              className={`w-full rounded-t-md ${
-                                idx === 6
-                                  ? "bg-lightgreen-adarkorange"
-                                  : "bg-lightgreen-alightorange"
-                              }`}
-                              style={{
-                                height: `${[40, 60, 50, 80, 70, 90, 75][idx]}%`,
-                              }}
-                            />
-                            <span className="text-xs text-gray-500 mt-2">
-                              {day}
-                            </span>
-                          </div>
-                        )
-                      )}
+                            className={`w-full rounded-t-md ${
+                              day.date === today
+                                ? "bg-lightgreen-adarkorange"
+                                : "bg-lightgreen-alightorange"
+                            }`}
+                            style={{
+                              height: `${Math.max(2, Math.round((day.calories / maxWeekCalories) * 100))}%`,
+                            }}
+                            title={`${day.calories} ккал`}
+                          />
+                          <span className="text-xs text-gray-500 mt-2">
+                            {day.label}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </article>
                 </section>
@@ -198,10 +288,10 @@ export const HomePage = () => {
                       Текущий вес
                     </h2>
                     <p className="font-m3-headline-medium text-[#181d18] mb-1">
-                      {profile ? profile.weight.toFixed(1) : "68.4"} кг
+                      {currentWeight} кг
                     </p>
                     <p className="text-xs text-lightgreen-adarkgreen">
-                      -1.1 кг за 30 дней
+                      {weightDiffText}
                     </p>
                   </article>
 
@@ -210,14 +300,17 @@ export const HomePage = () => {
                       Фокус дня
                     </h2>
                     <p className="text-sm text-gray-600 mb-4">
-                      Осталось выпить 800 мл воды и пройти 3,000 шагов.
+                      {remainingWaterMl > 0
+                        ? `Осталось выпить ${remainingWaterMl} мл воды.`
+                        : "Дневная норма воды выполнена."}{" "}
+                      Цель по шагам — {targetSteps.toLocaleString("ru-RU")}.
                     </p>
                     <div className="w-full h-2 bg-lightgreen-alightgreen rounded-full relative">
-                      <div className="absolute top-0 left-0 h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: "40%" }} />
+                      <div className="absolute top-0 left-0 h-full bg-lightgreen-adarkgreen rounded-full" style={{ width: `${waterPercent}%` }} />
                     </div>
                     <div className="flex justify-between text-[10px] text-gray-400 mt-1">
-                      <span>1000</span>
-                      <span>10,000</span>
+                      <span>{waterMl}</span>
+                      <span>{waterGoalMl}</span>
                     </div>
                   </article>
                 </section>
@@ -262,15 +355,15 @@ export const HomePage = () => {
         <div className="flex justify-between items-center mb-5">
           <div className="flex flex-col gap-[3px]">
             <div className="text-gray-500 text-xs font-normal font-inter uppercase">
-              Пятница, 25 октября
+              {formatWeekdayDayMonth(today)}
             </div>
             <div className="text-[#181d18] text-3xl font-normal font-roboto leading-9">
-              Привет, Алексей!
+              Привет, {displayName}!
             </div>
           </div>
           <div className="w-10 h-10 bg-lightgreen-alightgreen rounded-full flex justify-center items-center">
             <div className="text-lightgreen-adarkgreen text-xs font-bold font-inter">
-              А
+              {avatarLetter}
             </div>
           </div>
         </div>
@@ -336,10 +429,10 @@ export const HomePage = () => {
               <img src={metricIcon} alt="" className="w-5 h-5" />
             </div>
             <div className="text-[#181d18] text-3xl font-normal font-roboto leading-9">
-              1200 / 2000 мл
+              {waterMl} / {waterGoalMl} мл
             </div>
             <div className="text-gray-500 text-xs font-normal font-inter">
-              60% дневной цели
+              {waterPercent}% дневной цели
             </div>
           </div>
 
@@ -349,10 +442,10 @@ export const HomePage = () => {
               <img src={stepsIcon} alt="" className="w-5 h-5" />
             </div>
             <div className="text-[#181d18] text-3xl font-normal font-roboto leading-9">
-              7,420
+              —
             </div>
             <div className="text-gray-500 text-xs font-normal font-inter">
-              Цель: 10,000 шагов
+              Цель: {targetSteps.toLocaleString("ru-RU")} шагов
             </div>
           </div>
         </div>
@@ -368,7 +461,7 @@ export const HomePage = () => {
               </div>
             </div>
             <div className="text-lightgreen-adarkgreen text-xl font-bold font-inter">
-              {profile ? profile.weight.toFixed(1) : "68.4"} кг
+              {currentWeight} кг
             </div>
           </div>
         </div>
@@ -407,6 +500,12 @@ export const HomePage = () => {
             <span className="text-gray-500 text-xs font-medium font-roboto">
               Вес
             </span>
+          </Link>
+          <Link to="/knowledge" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
+            <div className="w-14 h-8 flex justify-center items-center">
+              <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
+            </div>
+            <span className="text-gray-500 text-xs font-medium font-roboto">База</span>
           </Link>
         </div>
         <div className="self-stretch h-5 flex justify-center items-center">

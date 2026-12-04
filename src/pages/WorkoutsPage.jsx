@@ -282,6 +282,12 @@ export const WorkoutsPage = () => {
               Вес
             </span>
           </Link>
+          <Link to="/knowledge" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
+            <div className="w-14 h-8 flex justify-center items-center">
+              <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
+            </div>
+            <span className="text-gray-500 text-xs font-medium font-roboto">База</span>
+          </Link>
         </div>
         <div className="self-stretch h-5 flex justify-center items-center">
           <div className="w-36 h-[5px] bg-[#181d18] rounded-full" />

@@ -1,29 +1,53 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { getHealthProfile } from "../api/diary";
+import { getHealthProfile, getSummaryStats } from "../api/diary";
+import { getCurrentUser } from "../api/auth";
+import { round1 } from "../utils/date";
 import Sidebar from "./Sidebar";
 import bottomIcon from "../assets/mobile_bottom.svg";
 
 export const ProfilePage = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [profile, setProfile] = useState(null);
+  const [user, setUser] = useState(null);
+  const [summary, setSummary] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
   useEffect(() => {
+    let cancelled = false;
+
     const fetchProfile = async () => {
       try {
-        const data = await getHealthProfile();
-        setProfile(data);
+        const [profileData, userData, summaryData] = await Promise.all([
+          getHealthProfile(),
+          getCurrentUser().catch(() => null),
+          getSummaryStats(30).catch(() => null),
+        ]);
+
+        if (!cancelled) {
+          setProfile(profileData);
+          setUser(userData);
+          setSummary(summaryData);
+        }
       } catch (err) {
-        setError(err.message);
+        if (!cancelled) {
+          setError(err.message);
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
+
     fetchProfile();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const getActivityLabel = (level) => {
@@ -51,15 +75,17 @@ export const ProfilePage = () => {
     );
   }
 
-  const firstName = profile.gender === "m" ? "Алексей" : "Анна";
-  const lastName = "Смирнов";
-  const fullName = `${firstName} ${lastName}`;
-  
+  const displayName = user?.login || "Пользователь";
+  const displayEmail = user?.email || "—";
+  const avatarLetter = displayName.charAt(0).toUpperCase();
+
   const age = profile.age || 30;
   const heightCm = Math.round(profile.height * 100);
-  const weight = profile.weight.toFixed(1);
-  const targetWeight = "65.0";
-  
+  const weight = round1(profile.weight);
+  const weightDiff = summary?.weight_diff != null ? round1(summary.weight_diff) : null;
+  const weightDiffText =
+    weightDiff === null ? "—" : `${weightDiff > 0 ? "+" : ""}${weightDiff} кг`;
+
   const avgCalories = Math.round((profile.min_target_calories + profile.max_target_calories) / 2);
 
   if (isDesktop) {
@@ -80,7 +106,7 @@ export const ProfilePage = () => {
 
             <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
               <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
-                А
+                {avatarLetter}
               </span>
             </button>
           </header>
@@ -94,20 +120,20 @@ export const ProfilePage = () => {
                     <div className="flex-1 p-6 inline-flex flex-col justify-start items-start gap-4">
                       <div className="self-stretch flex flex-col justify-start items-center gap-3 overflow-hidden">
                         <div className="w-16 h-16 relative rounded-full bg-white flex items-center justify-center">
-                          <span className="text-lightgreen-adarkgreen text-xl font-medium">А</span>
+                          <span className="text-lightgreen-adarkgreen text-xl font-medium">{avatarLetter}</span>
                         </div>
                         <div className="self-stretch text-center text-lightgreen-adarkgreen text-2xl font-normal font-roboto leading-9">
-                          {fullName}
+                          {displayName}
                         </div>
                         <div className="self-stretch text-center text-lightgreen-adarkgreen text-sm font-normal font-inter">
-                          username@email.com
+                          {displayEmail}
                         </div>
                       </div>
-                      <button className="self-stretch h-12 bg-lightgreen-adarkorange rounded-[100px] flex justify-center items-center hover:opacity-90 transition-opacity">
+                      <Link to="/onboarding" className="self-stretch h-12 bg-lightgreen-adarkorange rounded-[100px] flex justify-center items-center hover:opacity-90 transition-opacity">
                         <span className="text-white text-sm font-medium font-roboto leading-5 tracking-tight">
                           Редактировать профиль
                         </span>
-                      </button>
+                      </Link>
                     </div>
                   </div>
                 </div>
@@ -128,8 +154,8 @@ export const ProfilePage = () => {
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{weight} кг</span>
                         </div>
                         <div className="flex justify-between items-center">
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Целевой вес</span>
-                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{targetWeight} кг</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Изменение за 30 дней</span>
+                          <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{weightDiffText}</span>
                         </div>
                       </div>
                       <button className="mt-2 h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start">
@@ -279,17 +305,17 @@ export const ProfilePage = () => {
         <div className="flex flex-col gap-5">
           <div className="w-full p-6 bg-lightgreen-alightgreen rounded-2xl flex flex-col items-center gap-4">
             <div className="w-16 h-16 rounded-full bg-white flex items-center justify-center">
-              <span className="text-lightgreen-adarkgreen text-xl font-medium">А</span>
+              <span className="text-lightgreen-adarkgreen text-xl font-medium">{avatarLetter}</span>
             </div>
             <div className="text-center text-lightgreen-adarkgreen text-lg font-normal font-inter">
-              {fullName}
+              {displayName}
             </div>
             <div className="text-center text-lightgreen-adarkgreen text-sm font-normal font-inter">
-              username@email.com
+              {displayEmail}
             </div>
-            <button className="w-full h-12 mt-2 bg-lightgreen-adarkorange rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">
+            <Link to="/onboarding" className="w-full h-12 mt-2 bg-lightgreen-adarkorange rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">
               Редактировать профиль
-            </button>
+            </Link>
           </div>
 
           <div className="w-full p-6 bg-[#f1f5ec] rounded-2xl flex flex-col gap-4">
@@ -300,8 +326,8 @@ export const ProfilePage = () => {
               <span className="text-[#181d18] text-sm font-semibold font-inter">{weight} кг</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-[#181d18] text-sm font-normal font-inter">Целевой вес</span>
-              <span className="text-[#181d18] text-sm font-semibold font-inter">{targetWeight} кг</span>
+              <span className="text-[#181d18] text-sm font-normal font-inter">Изменение за 30 дней</span>
+              <span className="text-[#181d18] text-sm font-semibold font-inter">{weightDiffText}</span>
             </div>
             <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
               Изменить цель
@@ -404,6 +430,12 @@ export const ProfilePage = () => {
               <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
             </div>
             <span className="text-gray-500 text-xs font-medium font-roboto">Вес</span>
+          </Link>
+          <Link to="/knowledge" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
+            <div className="w-14 h-8 flex justify-center items-center">
+              <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
+            </div>
+            <span className="text-gray-500 text-xs font-medium font-roboto">База</span>
           </Link>
         </div>
         <div className="self-stretch h-5 flex justify-center items-center">

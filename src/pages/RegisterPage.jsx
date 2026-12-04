@@ -2,11 +2,16 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
 import { registerUser } from "../api/auth";
+import {
+  validateEmail,
+  validateLogin,
+  validateRegistrationPassword,
+} from "../utils/authValidation";
 import logotype from "../assets/logotype.svg";
 import { Icon } from "../assets/Icon";
 
 const initialFormValues = {
-  name: "",
+  login: "",
   email: "",
   password: "",
   confirmPassword: "",
@@ -36,6 +41,24 @@ export const RegisterPage = () => {
     event.preventDefault();
     setError("");
 
+    const loginError = validateLogin(formValues.login);
+    if (loginError) {
+      setError(loginError);
+      return;
+    }
+
+    const emailError = validateEmail(formValues.email);
+    if (emailError) {
+      setError(emailError);
+      return;
+    }
+
+    const passwordError = validateRegistrationPassword(formValues.password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
+
     if (formValues.password !== formValues.confirmPassword) {
       setError("Пароли не совпадают");
       return;
@@ -48,13 +71,18 @@ export const RegisterPage = () => {
 
     setIsLoading(true);
 
+    const login = formValues.login.trim();
+
     try {
       await registerUser({
-        name: formValues.name,
-        email: formValues.email,
+        login,
+        email: formValues.email.trim(),
         password: formValues.password,
       });
-      navigate("/login"); 
+      navigate("/login", {
+        replace: true,
+        state: { registered: true, login },
+      });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -104,16 +132,17 @@ export const RegisterPage = () => {
                 <div className="flex flex-col items-start relative flex-1 self-stretch w-full grow bg-[#e0e4db] rounded-t-md">
                   <div className="flex items-start px-4 py-1 relative flex-1 self-stretch w-full grow rounded-t-md">
                     <div className="flex flex-col h-12 items-start justify-center py-1 relative flex-1 grow">
-                      <label htmlFor="name" className="relative flex-1 font-m3-body-small text-[#424940]">
-                        Имя
+                      <label htmlFor="login" className="relative flex-1 font-m3-body-small text-[#424940]">
+                        Логин
                       </label>
                       <input
-                        id="name"
-                        name="name"
+                        id="login"
+                        name="login"
                         className="relative self-stretch w-full border-none bg-transparent mt-[-1px] font-m3-body-large text-[#181d18] p-0 outline-none"
-                        placeholder="Иван Иванов"
-                        value={formValues.name}
+                        placeholder="Alex"
+                        value={formValues.login}
                         onChange={handleChange}
+                        autoComplete="username"
                         required
                       />
                     </div>
@@ -255,13 +284,14 @@ export const RegisterPage = () => {
         <form className="flex flex-col gap-4 w-full" onSubmit={handleSubmit} noValidate>
           <div className="flex flex-col h-14 bg-[#e0e4db] rounded-t-md">
             <div className="flex-1 px-4 py-1 flex flex-col justify-center">
-              <label className="text-gray-500 text-xs font-roboto tracking-wide mb-0.5">Имя</label>
+              <label className="text-gray-500 text-xs font-roboto tracking-wide mb-0.5">Логин</label>
               <input
                 type="text"
-                name="name"
-                value={formValues.name}
+                name="login"
+                value={formValues.login}
                 onChange={handleChange}
-                placeholder="Иван Иванов"
+                placeholder="Alex"
+                autoComplete="username"
                 className="w-full bg-transparent text-[#181d18] text-base font-roboto outline-none p-0"
               />
             </div>

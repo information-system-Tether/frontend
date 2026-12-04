@@ -1,89 +1,201 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { getHealthProfile, updateHealthProfile } from "../api/diary";
+import {
+  getDynamics,
+  getHealthProfile,
+  getSummaryStats,
+  saveWeightForDate,
+  updateHealthProfile,
+} from "../api/diary";
+import { getCurrentUser } from "../api/auth";
+import {
+  formatDayMonth,
+  round1,
+  shiftISODate,
+  todayISO,
+} from "../utils/date";
 import Sidebar from "./Sidebar";
 import { IconAddRecord } from "../assets/IconAddRecord";
 import scalesIcon from "../assets/scales.svg";
 import bottomIcon from "../assets/mobile_bottom.svg";
 
-const initialWeightHistory = [
-  { id: 1, date: "25 октября, 08:00", weight: "68.4 кг" },
-  { id: 2, date: "22 октября, 08:15", weight: "68.9 кг" },
-  { id: 3, date: "18 октября, 07:45", weight: "69.2 кг" },
-  { id: 4, date: "12 октября, 08:30", weight: "69.5 кг" },
-];
+const WeightChart = ({ isMobile, values }) => {
+  const points = values.map((value, index) => {
+    if (values.length === 1) {
+      return { x: 500, y: 125 };
+    }
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+    return {
+      x: (index / (values.length - 1)) * 1000,
+      y: 220 - ((value - min) / span) * 180,
+    };
+  });
 
-const WeightChart = ({ isMobile }) => (
-  <div className={`relative w-full ${isMobile ? "h-36" : "h-64"} mt-4`}>
-    <svg className="w-full h-full" viewBox="0 0 1000 250" preserveAspectRatio="none">
-      <line x1="0" y1="62.5" x2="1000" y2="62.5" stroke="#e5e7eb" strokeWidth="1" />
-      <line x1="0" y1="125" x2="1000" y2="125" stroke="#e5e7eb" strokeWidth="1" />
-      <line x1="0" y1="187.5" x2="1000" y2="187.5" stroke="#e5e7eb" strokeWidth="1" />
-      
-      <path 
-        d="M 0 200 C 100 200, 150 220, 250 220 C 350 220, 400 150, 500 150 C 600 150, 650 120, 750 100 C 850 80, 950 40, 1000 40" 
-        fill="none" 
-        stroke="#4B662C" 
-        strokeWidth="3" 
-        strokeLinecap="round" 
-        strokeLinejoin="round"
-      />
-      
-      <circle cx="1000" cy="40" r="6" fill="#4B662C" />
-    </svg>
-  </div>
-);
+  const path = points.length
+    ? points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ")
+    : "M 0 200 L 1000 200";
+  const lastPoint = points[points.length - 1];
+
+  return (
+    <div className={`relative w-full ${isMobile ? "h-36" : "h-64"} mt-4`}>
+      <svg className="w-full h-full" viewBox="0 0 1000 250" preserveAspectRatio="none">
+        <line x1="0" y1="62.5" x2="1000" y2="62.5" stroke="#e5e7eb" strokeWidth="1" />
+        <line x1="0" y1="125" x2="1000" y2="125" stroke="#e5e7eb" strokeWidth="1" />
+        <line x1="0" y1="187.5" x2="1000" y2="187.5" stroke="#e5e7eb" strokeWidth="1" />
+
+        <path
+          d={path}
+          fill="none"
+          stroke="#4B662C"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {lastPoint && <circle cx={lastPoint.x} cy={lastPoint.y} r="6" fill="#4B662C" />}
+      </svg>
+    </div>
+  );
+};
 
 export const WeightDynamicsPage = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [currentWeight, setCurrentWeight] = useState("68.4");
+  const [profile, setProfile] = useState(null);
+  const [dynamics, setDynamics] = useState(null);
+  const [summary, setSummary] = useState(null);
+  const [user, setUser] = useState(null);
   const [newWeight, setNewWeight] = useState("");
-  const [history, setHistory] = useState(initialWeightHistory);
   const [isLoading, setIsLoading] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const navigate = useNavigate();
+  const today = todayISO();
 
   useEffect(() => {
-    const fetchProfile = async () => {
+    let cancelled = false;
+
+    const fetchData = async () => {
       try {
-        const data = await getHealthProfile();
-        setCurrentWeight(data.weight.toFixed(1));
+        const [profileData, dynamicsData, summaryData, userData] = await Promise.all([
+          getHealthProfile(),
+          getDynamics({ startDate: shiftISODate(-29), endDate: today }).catch(() => null),
+          getSummaryStats(30).catch(() => null),
+          getCurrentUser().catch(() => null),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+        if (!profileData) {
+          navigate("/onboarding", { replace: true });
+          return;
+        }
+
+        setProfile(profileData);
+        setDynamics(dynamicsData);
+        setSummary(summaryData);
+        setUser(userData);
       } catch (err) {
         console.error(err);
       }
     };
-    fetchProfile();
-  }, []);
+
+    fetchData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate, today, refreshKey]);
+
+  const weightEntries = (dynamics?.days || [])
+    .filter((day) => day.weight != null)
+    .map((day) => ({ date: day.sheet_date, weight: round1(day.weight) }));
+
+  const latestEntry = weightEntries[weightEntries.length - 1];
+  const currentWeight = latestEntry
+    ? latestEntry.weight
+    : profile
+      ? round1(profile.weight)
+      : 0;
+  const averageWeight =
+    dynamics?.average_weight != null
+      ? round1(dynamics.average_weight)
+      : weightEntries.length
+        ? round1(weightEntries.reduce((sum, item) => sum + item.weight, 0) / weightEntries.length)
+        : null;
+  const weightDiff = summary?.weight_diff != null ? round1(summary.weight_diff) : null;
+
+  const weekEntries = weightEntries.filter((item) => item.date >= shiftISODate(-6));
+  const weekDiff =
+    weekEntries.length >= 2
+      ? round1(weekEntries[weekEntries.length - 1].weight - weekEntries[0].weight)
+      : null;
+
+  const history = [...weightEntries].reverse().map((item) => ({
+    id: item.date,
+    date: formatDayMonth(item.date),
+    weight: `${item.weight} кг`,
+  }));
+
+  const chartValues = weightEntries.map((item) => item.weight);
+  const chartStart = dynamics?.start_date || shiftISODate(-29);
+
+  const spanDays =
+    weightEntries.length >= 2
+      ? Math.max(
+          1,
+          Math.round(
+            (new Date(`${weightEntries[weightEntries.length - 1].date}T00:00:00`) -
+              new Date(`${weightEntries[0].date}T00:00:00`)) /
+              86400000
+          )
+        )
+      : 0;
+  const weeklyRate =
+    spanDays > 0
+      ? round1(
+          ((weightEntries[weightEntries.length - 1].weight - weightEntries[0].weight) / spanDays) * 7
+        )
+      : null;
+
+  const formatDiff = (value) => `${value > 0 ? "+" : ""}${value} кг`;
+  const progressLabel =
+    weightDiff === null
+      ? "Нет данных"
+      : weightDiff < 0
+        ? "Снижение веса"
+        : weightDiff > 0
+          ? "Набор веса"
+          : "Без изменений";
 
   const handleAddWeight = async () => {
-    if (!newWeight || isNaN(newWeight)) return;
+    const weight = Number(newWeight);
+
+    if (!Number.isFinite(weight) || weight <= 0) {
+      setSaveError("Укажите корректный вес больше 0");
+      return;
+    }
+
     setIsLoading(true);
+    setSaveError("");
+
     try {
-      await updateHealthProfile({ weight: parseFloat(newWeight) });
-      
-      const today = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
-      const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-      
-      const newEntry = {
-        id: Date.now(),
-        date: `${today}, ${time}`,
-        weight: `${parseFloat(newWeight).toFixed(1)} кг`,
-      };
-      
-      setHistory([newEntry, ...history]);
-      setCurrentWeight(parseFloat(newWeight).toFixed(1));
+      await updateHealthProfile({ weight });
+      await saveWeightForDate(today, weight);
       setNewWeight("");
       setIsModalOpen(false);
+      setRefreshKey((value) => value + 1);
     } catch (err) {
-      alert(err.message);
+      setSaveError(err.message);
     } finally {
       setIsLoading(false);
     }
   };
-
-  const targetWeight = "65.0";
-  const diff = (parseFloat(currentWeight) - parseFloat(targetWeight)).toFixed(1);
 
   if (isDesktop) {
     return (
@@ -97,7 +209,9 @@ export const WeightDynamicsPage = () => {
                 Динамика веса
               </h1>
               <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">
-                Последнее измерение сегодня, 08:00
+                {latestEntry
+                  ? `Последнее измерение ${formatDayMonth(latestEntry.date)}`
+                  : "Нет взвешиваний"}
               </p>
             </div>
 
@@ -117,7 +231,9 @@ export const WeightDynamicsPage = () => {
             </div>
 
             <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden" aria-label="Профиль пользователя">
-              <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">А</span>
+              <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
+                {(user?.login || "П").charAt(0).toUpperCase()}
+              </span>
             </button>
           </header>
 
@@ -134,7 +250,7 @@ export const WeightDynamicsPage = () => {
                       {currentWeight} кг
                     </div>
                     <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-5">
-                      −0.5 кг с прошлой недели
+                      {weekDiff === null ? "Нет данных за неделю" : `${formatDiff(weekDiff)} с прошлой недели`}
                     </div>
                   </div>
                 </div>
@@ -144,10 +260,12 @@ export const WeightDynamicsPage = () => {
                 <div className="w-full h-full absolute bg-[#f1f5ec] rounded-xl overflow-hidden" />
                 <div className="flex-1 rounded-xl flex justify-start items-start overflow-hidden relative">
                   <div className="flex-1 p-6 inline-flex flex-col justify-start items-start gap-4">
-                    <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-inter leading-5">Цель</div>
-                    <div className="self-stretch text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">{targetWeight} кг</div>
+                    <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-inter leading-5">Среднее за 30 дней</div>
+                    <div className="self-stretch text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">
+                      {averageWeight !== null ? `${averageWeight} кг` : "—"}
+                    </div>
                     <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-5">
-                      Осталось {diff} кг
+                      По данным взвешиваний
                     </div>
                   </div>
                 </div>
@@ -158,8 +276,10 @@ export const WeightDynamicsPage = () => {
                 <div className="flex-1 rounded-xl flex justify-start items-start overflow-hidden relative">
                   <div className="flex-1 p-6 inline-flex flex-col justify-start items-start gap-4">
                     <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-inter leading-5">Изменение за 30 дней</div>
-                    <div className="self-stretch text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">−1.1 кг</div>
-                    <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-5">Устойчивый прогресс</div>
+                    <div className="self-stretch text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">
+                      {weightDiff !== null ? formatDiff(weightDiff) : "—"}
+                    </div>
+                    <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-5">{progressLabel}</div>
                   </div>
                 </div>
               </div>
@@ -178,9 +298,9 @@ export const WeightDynamicsPage = () => {
 
                 <div className="self-stretch p-6 bg-[#f1f5ec] rounded-2xl flex flex-col justify-start items-start gap-3 overflow-hidden">
                   <div className="text-[#181d18] text-sm font-normal font-inter">График за последние 30 дней</div>
-                  <WeightChart isMobile={false} />
+                  <WeightChart isMobile={false} values={chartValues} />
                   <div className="self-stretch inline-flex justify-between items-start overflow-hidden mt-2">
-                    <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">25 сентября</div>
+                    <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">{formatDayMonth(chartStart)}</div>
                     <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">Сегодня</div>
                   </div>
                 </div>
@@ -207,6 +327,12 @@ export const WeightDynamicsPage = () => {
                       </div>
                     </div>
                   ))}
+
+                  {history.length === 0 && (
+                    <div className="self-stretch px-4 py-4 text-center text-gray-500 text-sm font-inter">
+                      Пока нет взвешиваний
+                    </div>
+                  )}
                 </div>
 
                 <div className="self-stretch relative rounded-2xl inline-flex justify-start items-start mt-2">
@@ -215,7 +341,11 @@ export const WeightDynamicsPage = () => {
                     <div className="flex-1 p-5 inline-flex flex-col justify-start items-start gap-4">
                       <div className="self-stretch text-lightgreen-adarkgreen text-s font-normal font-inter leading-5">Прогноз</div>
                       <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-inter leading-5">
-                        При текущем темпе вы достигнете цели примерно через 12 недель.
+                        {weeklyRate === null
+                          ? "Недостаточно данных для прогноза."
+                          : weeklyRate === 0
+                            ? "Вес стабилен при текущем темпе."
+                            : `Средний темп: ${formatDiff(weeklyRate)} в неделю.`}
                       </div>
                     </div>
                   </div>
@@ -238,6 +368,9 @@ export const WeightDynamicsPage = () => {
                 placeholder={currentWeight}
                 className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-base text-[#181d18] outline-none mb-4"
               />
+              {saveError && (
+                <div className="text-red-500 text-xs font-inter mb-3">{saveError}</div>
+              )}
               <div className="flex gap-3">
                 <button onClick={() => setIsModalOpen(false)} className="flex-1 py-2 rounded-xl border border-[#c1c9be] text-[#181d18]">Отмена</button>
                 <button onClick={handleAddWeight} disabled={isLoading} className="flex-1 py-2 rounded-xl bg-lightgreen-adarkgreen text-white disabled:opacity-50">
@@ -278,9 +411,9 @@ export const WeightDynamicsPage = () => {
 
         <div className="w-full p-4 bg-[#f1f5ec] rounded-2xl flex flex-col gap-3 mb-4">
           <div className="text-[#181d18] text-sm font-bold font-inter">График за последние 30 дней</div>
-          <WeightChart isMobile={true} />
+          <WeightChart isMobile={true} values={chartValues} />
           <div className="w-full flex justify-between items-start">
-            <div className="text-gray-500 text-xs font-normal font-inter">25 сентября</div>
+            <div className="text-gray-500 text-xs font-normal font-inter">{formatDayMonth(chartStart)}</div>
             <div className="text-gray-500 text-xs font-normal font-inter">Сегодня</div>
           </div>
         </div>
@@ -299,6 +432,12 @@ export const WeightDynamicsPage = () => {
               <span className="text-gray-500 text-sm font-medium font-roboto">{item.weight}</span>
             </div>
           ))}
+
+          {history.length === 0 && (
+            <div className="w-full px-4 py-4 text-center text-gray-500 text-sm font-inter">
+              Пока нет взвешиваний
+            </div>
+          )}
         </div>
       </div>
 
@@ -319,6 +458,12 @@ export const WeightDynamicsPage = () => {
           <Link to="/weight" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
             <div className="w-14 h-8 bg-lightgreen-alightgreen rounded-2xl flex justify-center items-center"><img src={bottomIcon} alt="" className="w-6 h-6" /></div>
             <span className="text-lightgreen-adarkgreen text-xs font-medium font-roboto">Вес</span>
+          </Link>
+          <Link to="/knowledge" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
+            <div className="w-14 h-8 flex justify-center items-center">
+              <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
+            </div>
+            <span className="text-gray-500 text-xs font-medium font-roboto">База</span>
           </Link>
         </div>
         <div className="self-stretch h-5 flex justify-center items-center">

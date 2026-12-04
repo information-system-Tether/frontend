@@ -1,48 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { addEntry, getDiaryDay, getHealthProfile } from "../api/diary";
+import { getCurrentUser } from "../api/auth";
+import { formatTime, formatWeekdayDayMonth, localDateFromTimestamp, round0, todayISO } from "../utils/date";
 import Sidebar from "./Sidebar";
 import bottomIcon from "../assets/mobile_bottom.svg";
 
-const initialConsumptionData = [
-  { time: "8:00", height: "h-9" },
-  { time: "9:00", height: "h-14" },
-  { time: "10:00", height: "h-12" },
-  { time: "11:00", height: "h-24" },
-  { time: "12:00", height: "h-20" },
-  { time: "13:00", height: "h-28" },
-  { time: "14:00", height: "h-32" },
-  { time: "15:00", height: "h-32" },
-  { time: "16:00", height: "h-40" },
-];
+const CHART_HOURS = [6, 8, 10, 12, 14, 16, 18, 20, 22];
 
-export const WaterBalancePage = () => {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [currentWater, setCurrentWater] = useState(1200);
-  const [goal] = useState(2000);
-  const [history, setHistory] = useState([
-    { id: 1, time: "08:15", amount: "+250 мл" },
-    { id: 2, time: "11:30", amount: "+500 мл" },
-    { id: 3, time: "14:45", amount: "+450 мл" },
-  ]);
-  const isDesktop = useMediaQuery("(min-width: 768px)");
+const WaterConsumptionChart = ({ data }) => {
+  const maxValue = Math.max(...data.map((item) => item.value), 1);
 
-  const handleAddWater = (amount) => {
-    setCurrentWater((prev) => Math.min(prev + amount, goal));
-    
-    const now = new Date();
-    const time = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-    
-    setHistory((prev) => [
-      { id: Date.now(), time, amount: `+${amount} мл` },
-      ...prev,
-    ]);
-  };
-
-  const percent = Math.round((currentWater / goal) * 100);
-  const remaining = goal - currentWater;
-
-  const WaterConsumptionChart = () => (
+  return (
     <div className="w-full rounded-xl flex justify-start items-start overflow-hidden">
       <div className="w-full p-6 flex flex-col justify-start items-start gap-4">
         <div className="w-full flex justify-between items-start overflow-hidden">
@@ -50,20 +20,115 @@ export const WaterBalancePage = () => {
           <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">Сегодня</div>
         </div>
         <div className="w-full h-48 flex justify-start items-end gap-4 mt-4">
-          {initialConsumptionData.map((item, index) => (
-            <div key={item.time} className="flex-1 flex flex-col justify-start items-center gap-2">
+          {data.map((item) => (
+            <div key={item.hour} className="flex-1 flex flex-col justify-start items-center gap-2">
               <div
-                className={`w-full ${item.height} rounded-lg ${
-                  index === initialConsumptionData.length - 1 ? "bg-lightgreen-adarkgreen" : "bg-lightgreen-alightgreen"
+                className={`w-full rounded-lg ${
+                  item.value > 0 && item.value === maxValue
+                    ? "bg-lightgreen-adarkgreen"
+                    : "bg-lightgreen-alightgreen"
                 }`}
+                style={{ height: `${Math.max(4, Math.round((item.value / maxValue) * 140))}px` }}
+                title={`${item.value} мл`}
               />
-              <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">{item.time}</div>
+              <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">{item.label}</div>
             </div>
           ))}
         </div>
       </div>
     </div>
   );
+};
+
+export const WaterBalancePage = () => {
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [profile, setProfile] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [user, setUser] = useState(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [error, setError] = useState("");
+  const isDesktop = useMediaQuery("(min-width: 768px)");
+  const today = todayISO();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchData = async () => {
+      try {
+        const [profileData, sheetData, userData] = await Promise.all([
+          getHealthProfile(),
+          getDiaryDay(today).catch(() => null),
+          getCurrentUser().catch(() => null),
+        ]);
+
+        if (!cancelled) {
+          setProfile(profileData);
+          setSheet(sheetData);
+          setUser(userData);
+        }
+      } catch (err) {
+        console.error("Не удалось загрузить данные о воде", err);
+      }
+    };
+
+    fetchData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [today]);
+
+  const waterEntries = (sheet?.entries || []).filter(
+    (entry) => entry.product_type === "beverages" && Number(entry.water) > 0
+  );
+  const currentWater = sheet ? round0(Number(sheet.total_water) * 1000) : 0;
+  const goal = profile ? round0(Number(profile.target_water) * 1000) : 2000;
+  const percent = goal ? Math.min(100, Math.round((currentWater / goal) * 100)) : 0;
+  const remaining = Math.max(goal - currentWater, 0);
+
+  const history = [...waterEntries]
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((entry) => ({
+      id: entry.id,
+      time: formatTime(entry.created_at),
+      amount: `+${round0(Number(entry.water) * 1000)} мл`,
+    }));
+
+  const chartData = CHART_HOURS.map((hour) => {
+    const value = waterEntries
+      .filter((entry) => {
+        const entryHour = localDateFromTimestamp(entry.created_at).getHours();
+        return entryHour >= hour && entryHour < hour + 2;
+      })
+      .reduce((sum, entry) => sum + Number(entry.water) * 1000, 0);
+
+    return { hour, label: `${hour}:00`, value: round0(value) };
+  });
+
+  const handleAddWater = async (amount) => {
+    if (isAdding) {
+      return;
+    }
+
+    setIsAdding(true);
+    setError("");
+
+    try {
+      await addEntry(today, {
+        name: "Вода",
+        description: "Вода",
+        product_type: "beverages",
+        quantity_grams: amount,
+        calories: 0,
+      });
+      const updatedSheet = await getDiaryDay(today);
+      setSheet(updatedSheet);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsAdding(false);
+    }
+  };
 
   if (isDesktop) {
     return (
@@ -74,14 +139,17 @@ export const WaterBalancePage = () => {
           <header className="flex h-[88px] items-center gap-3 pl-8 pr-10 py-0 relative self-stretch w-full border-b border-[#c1c9be]">
             <div className="flex-1 flex flex-col items-start justify-center">
               <h1 className="font-m3-headline-large text-[#181d18] truncate">Баланс воды</h1>
-              <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">Пятница, 25 октября</p>
+              <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">{formatWeekdayDayMonth(today)}</p>
             </div>
             <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden" aria-label="Профиль пользователя">
-              <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">А</span>
+              <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
+                {(user?.login || "П").charAt(0).toUpperCase()}
+              </span>
             </button>
           </header>
 
           <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
+            {error && <div className="self-stretch text-red-500 text-sm font-inter">{error}</div>}
             <div className="self-stretch relative rounded-2xl inline-flex justify-start items-start">
               <div className="w-full h-full absolute bg-lightgreen-alightgreen rounded-xl overflow-hidden" />
               <div className="flex-1 rounded-xl flex justify-start items-start overflow-hidden relative">
@@ -98,20 +166,20 @@ export const WaterBalancePage = () => {
                     <div className="flex-1 inline-flex flex-col justify-start items-start gap-4">
                       <div className="text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">{percent}% дневной цели</div>
                       <div className="self-stretch text-lightgreen-adarkgreen text-base font-normal font-inter leading-6">
-                        {remaining > 0 ? `Осталось выпить ${remaining} мл.` : "Вы достигли цели!"} В вашем темпе цель будет достигнута примерно к 19:30.
+                        {remaining > 0 ? `Осталось выпить ${remaining} мл.` : "Вы достигли цели!"} Дневная цель — {goal} мл.
                       </div>
                       <div className="self-stretch inline-flex items-start gap-3 mt-2">
-                        <button onClick={() => handleAddWater(100)} className="h-12 flex justify-center items-center hover:opacity-90 transition-opacity">
+                        <button onClick={() => handleAddWater(100)} disabled={isAdding} className="h-12 flex justify-center items-center hover:opacity-90 transition-opacity disabled:opacity-50">
                           <div className="bg-lightgreen-adarkgreen rounded-[100px] px-6 py-2.5 flex justify-center items-center">
                             <span className="text-white text-sm font-medium font-roboto leading-5 tracking-tight">+100 мл</span>
                           </div>
                         </button>
-                        <button onClick={() => handleAddWater(250)} className="h-12 flex justify-center items-center hover:opacity-90 transition-opacity">
+                        <button onClick={() => handleAddWater(250)} disabled={isAdding} className="h-12 flex justify-center items-center hover:opacity-90 transition-opacity disabled:opacity-50">
                           <div className="bg-lightgreen-adarkgreen rounded-[100px] px-6 py-2.5 flex justify-center items-center">
                             <span className="text-white text-sm font-medium font-roboto leading-5 tracking-tight">+250 мл</span>
                           </div>
                         </button>
-                        <button onClick={() => handleAddWater(500)} className="h-12 flex justify-center items-center hover:opacity-90 transition-opacity">
+                        <button onClick={() => handleAddWater(500)} disabled={isAdding} className="h-12 flex justify-center items-center hover:opacity-90 transition-opacity disabled:opacity-50">
                           <div className="bg-lightgreen-adarkgreen rounded-[100px] px-6 py-2.5 flex justify-center items-center">
                             <span className="text-white text-sm font-medium font-roboto leading-5 tracking-tight">+500 мл</span>
                           </div>
@@ -126,7 +194,7 @@ export const WaterBalancePage = () => {
             <div className="self-stretch relative rounded-2xl inline-flex justify-start items-start">
               <div className="w-full h-full absolute bg-[#f1f5ec] rounded-xl overflow-hidden" />
               <div className="flex-1 rounded-xl flex justify-start items-start overflow-hidden relative">
-                <WaterConsumptionChart />
+                <WaterConsumptionChart data={chartData} />
               </div>
             </div>
           </main>
@@ -162,9 +230,9 @@ export const WaterBalancePage = () => {
           <div className="w-full flex flex-col gap-3">
             <div className="text-[#181d18] text-2xl font-normal font-roboto leading-8">Быстрое добавление</div>
             <div className="flex gap-2.5">
-              <button onClick={() => handleAddWater(100)} className="flex-1 h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">+100 мл</button>
-              <button onClick={() => handleAddWater(250)} className="flex-1 h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">+250 мл</button>
-              <button onClick={() => handleAddWater(500)} className="flex-1 h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">+500 мл</button>
+              <button onClick={() => handleAddWater(100)} disabled={isAdding} className="flex-1 h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto disabled:opacity-50">+100 мл</button>
+              <button onClick={() => handleAddWater(250)} disabled={isAdding} className="flex-1 h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto disabled:opacity-50">+250 мл</button>
+              <button onClick={() => handleAddWater(500)} disabled={isAdding} className="flex-1 h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto disabled:opacity-50">+500 мл</button>
             </div>
           </div>
 
@@ -182,7 +250,15 @@ export const WaterBalancePage = () => {
                   <span className="text-gray-500 text-sm font-medium font-roboto">{item.amount}</span>
                 </div>
               ))}
+
+              {history.length === 0 && (
+                <div className="w-full px-4 py-4 text-center text-gray-500 text-sm font-inter">
+                  Пока нет записей о воде
+                </div>
+              )}
             </div>
+
+            {error && <div className="w-full text-red-500 text-sm font-inter">{error}</div>}
           </div>
         </div>
       </div>
@@ -204,6 +280,12 @@ export const WaterBalancePage = () => {
           <Link to="/weight" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
             <div className="w-14 h-8 bg-lightgreen-alightgreen rounded-2xl flex justify-center items-center"><img src={bottomIcon} alt="" className="w-6 h-6" /></div>
             <span className="text-lightgreen-adarkgreen text-xs font-medium font-roboto">Вес</span>
+          </Link>
+          <Link to="/knowledge" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
+            <div className="w-14 h-8 flex justify-center items-center">
+              <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
+            </div>
+            <span className="text-gray-500 text-xs font-medium font-roboto">База</span>
           </Link>
         </div>
         <div className="self-stretch h-5 flex justify-center items-center">

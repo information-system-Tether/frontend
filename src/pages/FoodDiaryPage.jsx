@@ -1,7 +1,16 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { getHealthProfile, getDiaryDay } from "../api/diary";
+import { getDiaryDay, getHealthProfile } from "../api/diary";
+import { getCurrentUser } from "../api/auth";
+import {
+  formatDayMonth,
+  formatShortDate,
+  localDateFromTimestamp,
+  round0,
+  round1,
+  todayISO,
+} from "../utils/date";
 import Sidebar from "./Sidebar";
 import { IconAddRecord } from "../assets/IconAddRecord";
 import categoryIcon from "../assets/Category-icon.svg";
@@ -11,71 +20,84 @@ export const FoodDiaryPage = () => {
   const [isRecordDialogOpen, setIsRecordDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profile, setProfile] = useState(null);
+  const [user, setUser] = useState(null);
   const [diaryData, setDiaryData] = useState(null);
   const isDesktop = useMediaQuery("(min-width: 768px)");
-
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayISO();
 
   useEffect(() => {
+    let cancelled = false;
+
     const fetchData = async () => {
       try {
-        const [profileData, diary] = await Promise.all([
+        const [profileData, diary, userData] = await Promise.all([
           getHealthProfile(),
-          getDiaryDay(today).catch(() => null), 
+          getDiaryDay(today).catch(() => null),
+          getCurrentUser().catch(() => null),
         ]);
-        setProfile(profileData);
-        setDiaryData(diary);
+
+        if (!cancelled) {
+          setProfile(profileData);
+          setDiaryData(diary);
+          setUser(userData);
+        }
       } catch (err) {
         console.error(err);
       }
     };
+
     fetchData();
+
+    return () => {
+      cancelled = true;
+    };
   }, [today]);
 
   const closeDialog = () => setIsRecordDialogOpen(false);
 
-  const targetCalories = profile ? Math.round((profile.min_target_calories + profile.max_target_calories) / 2) : 1500;
-  const targetProteins = profile ? profile.target_proteins : 120;
-  const targetFats = profile ? profile.target_fats : 65;
-  const targetCarbs = profile ? profile.target_carbs : 220;
+  const targetCalories = profile
+    ? round0((Number(profile.min_target_calories) + Number(profile.max_target_calories)) / 2)
+    : 2000;
+  const targetProteins = profile ? round0(profile.target_proteins) : 120;
+  const targetFats = profile ? round0(profile.target_fats) : 65;
+  const targetCarbs = profile ? round0(profile.target_carbs) : 220;
 
-  const meals = diaryData?.entries || [
-    { id: 1, name: "Овсяная каша", weight: "250 г", calories: "300 ккал", macros: "б: 7,5 ж: 4,3 у: 37,5" },
-    { id: 2, name: "Банан средний", weight: "120 г", calories: "100 ккал", macros: "1,1 / 0,3 / 20,1" },
-    { id: 3, name: "Куриное филе", weight: "150 г", calories: "250 ккал", macros: "35,4 / 2,3 / 0,5" },
-    { id: 4, name: "Рис бурый", weight: "180 г", calories: "350 ккал", macros: "3,5 / 5,3 / 32,5" },
-  ];
+  const entries = diaryData?.entries || [];
+  const meals = entries.map((entry) => ({
+    id: entry.id,
+    name: entry.title,
+    weight: entry.quantity_grams != null ? `${round0(entry.quantity_grams)} г` : "—",
+    calories: `${round0(entry.calories)} ккал`,
+    macros: `б: ${round1(entry.proteins)} ж: ${round1(entry.fats)} у: ${round1(entry.carbs)}`,
+  }));
 
-  const mobileMeals = [
-    {
-      title: "Завтрак",
-      total: "425",
-      goal: "500",
-      items: [
-        { name: "Овсяная каша на молоке", weight: "250 г", cal: "320 ккал" },
-        { name: "Банан средний", weight: "120 г", cal: "105 ккал" },
-      ],
-    },
-    {
-      title: "Обед",
-      total: "575",
-      goal: "700",
-      items: [
-        { name: "Куриное филе гриль", weight: "150 г", cal: "240 ккал" },
-        { name: "Рис бурый отварной", weight: "180 г", cal: "215 ккал" },
-        { name: "Овощной салат с маслом", weight: "150 г", cal: "120 ккал" },
-      ],
-    },
-    {
-      title: "Ужин",
-      total: "0",
-      goal: "500",
-      items: [],
-    },
-  ];
+  const mealGroups = [
+    { title: "Завтрак", share: 0.3, from: 0, to: 11 },
+    { title: "Обед", share: 0.4, from: 11, to: 16 },
+    { title: "Ужин", share: 0.3, from: 16, to: 24 },
+  ].map((group) => {
+    const items = entries.filter((entry) => {
+      const hour = localDateFromTimestamp(entry.created_at).getHours();
+      return hour >= group.from && hour < group.to;
+    });
+    const total = items.reduce((sum, entry) => sum + Number(entry.calories || 0), 0);
 
-  const totalCalories = 1000; 
-  const percent = Math.round((totalCalories / targetCalories) * 100);
+    return {
+      title: group.title,
+      total: round0(total),
+      goal: round0(targetCalories * group.share),
+      items,
+    };
+  });
+
+  const totalCalories = diaryData ? round0(diaryData.total_calories) : 0;
+  const totalProteins = diaryData ? round1(diaryData.total_proteins) : 0;
+  const totalFats = diaryData ? round1(diaryData.total_fats) : 0;
+  const totalCarbs = diaryData ? round1(diaryData.total_carbs) : 0;
+  const percent = targetCalories
+    ? Math.min(100, Math.round((totalCalories / targetCalories) * 100))
+    : 0;
+  const avatarLetter = (user?.login || "П").charAt(0).toUpperCase();
 
   if (isDesktop) {
     return (
@@ -90,7 +112,7 @@ export const FoodDiaryPage = () => {
                   Дневник питания
                 </h1>
                 <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">
-                  Сегодня, 25 октября
+                  Сегодня, {formatDayMonth(today)}
                 </p>
               </div>
 
@@ -111,7 +133,7 @@ export const FoodDiaryPage = () => {
 
               <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
                 <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
-                  А
+                  {avatarLetter}
                 </span>
               </button>
             </header>
@@ -119,7 +141,7 @@ export const FoodDiaryPage = () => {
             <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
               <div className="flex items-center gap-3 w-[520px] h-12 border-b border-[#c1c9be] pb-2">
                 <span className="text-lightgreen-adarkgreen text-base font-normal font-inter">▶</span>
-                <span className="text-black text-base font-normal font-inter">25/10/2026</span>
+                <span className="text-black text-base font-normal font-inter">{formatShortDate(today)}</span>
                 <span className="text-lightgreen-adarkgreen text-xs font-normal font-inter">•</span>
                 <span className="text-black text-base font-normal font-inter">{totalCalories} ккал</span>
               </div>
@@ -157,6 +179,12 @@ export const FoodDiaryPage = () => {
                         </div>
                       </div>
                     ))}
+
+                    {meals.length === 0 && (
+                      <div className="self-stretch p-4 text-sm text-gray-500 font-inter">
+                        Пока нет записей за сегодня
+                      </div>
+                    )}
                   </div>
 
                   <button type="button" onClick={() => setIsRecordDialogOpen(true)} className="self-stretch h-12 inline-flex justify-center items-center">
@@ -188,15 +216,15 @@ export const FoodDiaryPage = () => {
 
                         <div className="self-stretch inline-flex justify-between items-center mt-2">
                           <div className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Белки</div>
-                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">75 / {targetProteins} г</div>
+                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">{totalProteins} / {targetProteins} г</div>
                         </div>
                         <div className="self-stretch inline-flex justify-between items-center">
                           <div className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Жиры</div>
-                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">45 / {targetFats} г</div>
+                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">{totalFats} / {targetFats} г</div>
                         </div>
                         <div className="self-stretch inline-flex justify-between items-center">
                           <div className="text-lightgreen-adarkgreen text-sm font-normal font-inter">Углеводы</div>
-                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">118 / {targetCarbs} г</div>
+                          <div className="text-lightgreen-adarkgreen text-sm font-semibold font-inter">{totalCarbs} / {targetCarbs} г</div>
                         </div>
                       </div>
                     </div>
@@ -248,12 +276,12 @@ export const FoodDiaryPage = () => {
               <line x1="3" y1="18" x2="21" y2="18" />
             </svg>
           </button>
-          <div className="text-[#181d18] text-xl font-normal font-roboto leading-7">Сегодня, 25 октября</div>
+          <div className="text-[#181d18] text-xl font-normal font-roboto leading-7">Сегодня, {formatDayMonth(today)}</div>
           <div className="w-10" />
         </div>
 
         <div className="flex flex-col gap-4">
-          {mobileMeals.map((meal, idx) => (
+          {mealGroups.map((meal, idx) => (
             <div key={idx} className="bg-[#f1f5ec] rounded-2xl border border-[#c1c9be] flex flex-col overflow-hidden">
               <div className="p-4 bg-lightgreen-alightorange flex justify-between items-center">
                 <div className="text-[#181d18] text-base font-bold font-inter">{meal.title}</div>
@@ -268,10 +296,14 @@ export const FoodDiaryPage = () => {
                   <div key={i} className="px-4 py-2.5 flex items-center gap-3 border-b border-[#c1c9be]/30 last:border-0">
                     <img src={categoryIcon} alt="" className="w-5 h-5 shrink-0" aria-hidden="true" />
                     <div className="flex-1 flex flex-col gap-[3px]">
-                      <div className="text-[#181d18] text-base font-semibold font-inter">{item.name}</div>
-                      <div className="text-gray-500 text-xs font-normal font-inter">{item.weight}</div>
+                      <div className="text-[#181d18] text-base font-semibold font-inter">{item.title}</div>
+                      <div className="text-gray-500 text-xs font-normal font-inter">
+                        {item.quantity_grams != null ? `${round0(item.quantity_grams)} г` : "—"}
+                      </div>
                     </div>
-                    <div className="text-right text-gray-500 text-sm font-medium font-roboto">{item.cal}</div>
+                    <div className="text-right text-gray-500 text-sm font-medium font-roboto">
+                      {round0(item.calories)} ккал
+                    </div>
                   </div>
                 ))
               ) : (
@@ -318,6 +350,12 @@ export const FoodDiaryPage = () => {
               <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
             </div>
             <span className="text-gray-500 text-xs font-medium font-roboto">Вес</span>
+          </Link>
+          <Link to="/knowledge" className="flex-1 self-stretch py-1.5 flex flex-col justify-center items-center gap-1">
+            <div className="w-14 h-8 flex justify-center items-center">
+              <img src={bottomIcon} alt="" className="w-6 h-6 opacity-50" />
+            </div>
+            <span className="text-gray-500 text-xs font-medium font-roboto">База</span>
           </Link>
         </div>
         <div className="self-stretch h-5 flex justify-center items-center">
