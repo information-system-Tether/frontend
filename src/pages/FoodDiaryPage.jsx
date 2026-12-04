@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { getDiaryDay, getHealthProfile } from "../api/diary";
+import { deleteEntry, getDiaryDay, getHealthProfile } from "../api/diary";
 import { getCurrentUser } from "../api/auth";
 import {
   formatDayMonth,
@@ -16,13 +16,20 @@ import { IconAddRecord } from "../assets/IconAddRecord";
 import categoryIcon from "../assets/Category-icon.svg";
 import bottomIcon from "../assets/mobile_bottom.svg";
 
+const isWaterEntry = (entry) => {
+  const title = String(entry.title || "").trim().toLowerCase();
+  return entry.product_type === "beverages" && title === "вода";
+};
+
 export const FoodDiaryPage = () => {
-  const [isRecordDialogOpen, setIsRecordDialogOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profile, setProfile] = useState(null);
   const [user, setUser] = useState(null);
   const [diaryData, setDiaryData] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const navigate = useNavigate();
   const today = todayISO();
 
   useEffect(() => {
@@ -53,7 +60,24 @@ export const FoodDiaryPage = () => {
     };
   }, [today]);
 
-  const closeDialog = () => setIsRecordDialogOpen(false);
+  const handleDeleteEntry = async (id) => {
+    if (!window.confirm("Удалить запись из дневника?")) {
+      return;
+    }
+
+    setDeletingId(id);
+    setDeleteError("");
+
+    try {
+      await deleteEntry(id);
+      const updated = await getDiaryDay(today);
+      setDiaryData(updated);
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const targetCalories = profile
     ? round0((Number(profile.min_target_calories) + Number(profile.max_target_calories)) / 2)
@@ -62,7 +86,7 @@ export const FoodDiaryPage = () => {
   const targetFats = profile ? round0(profile.target_fats) : 65;
   const targetCarbs = profile ? round0(profile.target_carbs) : 220;
 
-  const entries = diaryData?.entries || [];
+  const entries = (diaryData?.entries || []).filter((entry) => !isWaterEntry(entry));
   const meals = entries.map((entry) => ({
     id: entry.id,
     name: entry.title,
@@ -119,7 +143,7 @@ export const FoodDiaryPage = () => {
               <div className="inline-flex h-12 items-center justify-center relative">
                 <button
                   type="button"
-                  onClick={() => setIsRecordDialogOpen(true)}
+                  onClick={() => navigate("/food-diary/add")}
                   className="inline-flex bg-lightgreen-adarkorange rounded-[100px] flex-col items-center justify-center relative overflow-hidden transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
                 >
                   <span className="inline-flex items-center justify-center gap-2 px-4 py-2.5">
@@ -131,14 +155,17 @@ export const FoodDiaryPage = () => {
                 </button>
               </div>
 
-              <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
+              <Link to="/profile" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
                 <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                   {avatarLetter}
                 </span>
-              </button>
+              </Link>
             </header>
 
             <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
+              {deleteError && (
+                <div className="self-stretch text-red-500 text-sm font-inter">{deleteError}</div>
+              )}
               <div className="flex items-center gap-3 w-[520px] h-12 border-b border-[#c1c9be] pb-2">
                 <span className="text-lightgreen-adarkgreen text-base font-normal font-inter">▶</span>
                 <span className="text-black text-base font-normal font-inter">{formatShortDate(today)}</span>
@@ -175,6 +202,17 @@ export const FoodDiaryPage = () => {
                                 {meal.macros}
                               </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteEntry(meal.id)}
+                              disabled={deletingId === meal.id}
+                              aria-label={`Удалить ${meal.name}`}
+                              className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-400 hover:bg-black/5 hover:text-red-500 transition-colors disabled:opacity-40"
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" />
+                              </svg>
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -187,7 +225,7 @@ export const FoodDiaryPage = () => {
                     )}
                   </div>
 
-                  <button type="button" onClick={() => setIsRecordDialogOpen(true)} className="self-stretch h-12 inline-flex justify-center items-center">
+                  <button type="button" onClick={() => navigate("/food-diary/add")} className="self-stretch h-12 inline-flex justify-center items-center">
                     <div className="flex-1 bg-lightgreen-adarkgreen rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden hover:opacity-90 transition-opacity">
                       <div className="self-stretch px-4 py-2.5 inline-flex justify-center items-center gap-2">
                         <IconAddRecord className="!relative !w-5 !h-5" />
@@ -234,33 +272,6 @@ export const FoodDiaryPage = () => {
             </main>
           </div>
         </div>
-
-        {isRecordDialogOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
-            <section className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="record-dialog-title">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 id="record-dialog-title" className="font-m3-headline-large text-[#181d18] text-xl">
-                    Добавить продукт
-                  </h2>
-                  <p className="mt-2 text-sm text-lightgreen-adarkgreen">
-                    Найдите продукт в базе или добавьте свой.
-                  </p>
-                </div>
-                <button type="button" onClick={closeDialog} className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen" aria-label="Закрыть окно">
-                  ×
-                </button>
-              </div>
-
-              <div className="mt-6 flex flex-col gap-3">
-                <input type="text" placeholder="Поиск продукта..." className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-sm text-[#181d18] outline-none focus:ring-2 focus:ring-lightgreen-adarkgreen" />
-                <Link to="/food-diary/add" onClick={closeDialog} className="w-full rounded-xl bg-lightgreen-alightorange px-4 py-3 text-center text-sm font-medium text-black transition-colors hover:opacity-90 block">
-                  Создать свой продукт
-                </Link>
-              </div>
-            </section>
-          </div>
-        )}
       </>
     );
   }
@@ -279,6 +290,10 @@ export const FoodDiaryPage = () => {
           <div className="text-[#181d18] text-xl font-normal font-roboto leading-7">Сегодня, {formatDayMonth(today)}</div>
           <div className="w-10" />
         </div>
+
+        {deleteError && (
+          <div className="w-full text-red-500 text-sm font-inter mb-3">{deleteError}</div>
+        )}
 
         <div className="flex flex-col gap-4">
           {mealGroups.map((meal, idx) => (
@@ -304,6 +319,17 @@ export const FoodDiaryPage = () => {
                     <div className="text-right text-gray-500 text-sm font-medium font-roboto">
                       {round0(item.calories)} ккал
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEntry(item.id)}
+                      disabled={deletingId === item.id}
+                      aria-label={`Удалить ${item.title}`}
+                      className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-400 hover:bg-black/5 hover:text-red-500 disabled:opacity-40"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" />
+                      </svg>
+                    </button>
                   </div>
                 ))
               ) : (
@@ -322,7 +348,7 @@ export const FoodDiaryPage = () => {
       </div>
 
       <div className="w-full bg-white border-t border-[#c1c9be] flex flex-col relative">
-        <button onClick={() => setIsRecordDialogOpen(true)} className="absolute -top-6 right-5 w-12 h-12 bg-lightgreen-adarkorange rounded-2xl shadow-lg flex items-center justify-center z-10">
+        <button onClick={() => navigate("/food-diary/add")} className="absolute -top-6 right-5 w-12 h-12 bg-lightgreen-adarkorange rounded-2xl shadow-lg flex items-center justify-center z-10">
           <IconAddRecord className="!relative !w-6 !h-6" />
         </button>
 
@@ -362,33 +388,6 @@ export const FoodDiaryPage = () => {
           <div className="w-36 h-[5px] bg-[#181d18] rounded-full" />
         </div>
       </div>
-
-      {isRecordDialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
-          <section className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="record-dialog-title-mobile">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="record-dialog-title-mobile" className="font-m3-headline-large text-[#181d18] text-xl">
-                  Добавить продукт
-                </h2>
-                <p className="mt-2 text-sm text-lightgreen-adarkgreen">
-                  Найдите продукт в базе или добавьте свой.
-                </p>
-              </div>
-              <button type="button" onClick={closeDialog} className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen" aria-label="Закрыть окно">
-                ×
-              </button>
-            </div>
-
-            <div className="mt-6 flex flex-col gap-3">
-              <input type="text" placeholder="Поиск продукта..." className="w-full bg-[#f1f5ec] rounded-xl px-4 py-3 text-sm text-[#181d18] outline-none" />
-              <Link to="/food-diary/add" onClick={closeDialog} className="w-full rounded-xl bg-lightgreen-alightorange px-4 py-3 text-center text-sm font-medium text-black transition-colors hover:opacity-90 block">
-                Создать свой продукт
-              </Link>
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   );
 };

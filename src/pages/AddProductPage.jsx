@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
 import {
   addEntry,
@@ -8,6 +8,7 @@ import {
   getFavorites,
   removeFavorite,
 } from "../api/diary";
+import { getCurrentUser } from "../api/auth";
 import { formatDayMonth, todayISO } from "../utils/date";
 import Sidebar from "./Sidebar";
 import categoryIcon from "../assets/Category-icon.svg";
@@ -17,6 +18,7 @@ export default function AddProductPage() {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const [user, setUser] = useState(null);
 
   const [products, setProducts] = useState([]);
   const [favorites, setFavorites] = useState([]);
@@ -28,6 +30,22 @@ export default function AddProductPage() {
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState("");
   const [addError, setAddError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getCurrentUser()
+      .then((userData) => {
+        if (!cancelled) {
+          setUser(userData);
+        }
+      })
+      .catch(() => null);
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +154,7 @@ export default function AddProductPage() {
   const totalFats = selectedProduct ? calcValue(selectedProduct.fats) : "0";
   const totalCarbs = selectedProduct ? calcValue(selectedProduct.carbs) : "0";
   const today = todayISO();
+  const avatarLetter = (user?.login || "П").charAt(0).toUpperCase();
 
   if (isLoading) {
     return <div className="flex min-h-screen items-center justify-center bg-[#f7fbf2]">Загрузка каталога...</div>;
@@ -175,13 +194,13 @@ export default function AddProductPage() {
                 Дневник питания · Сегодня, {formatDayMonth(today)}
               </p>
             </div>
-            <button
-              type="button"
+            <Link
+              to="/profile"
               className="w-11 h-11 bg-lightgreen-alightgreen rounded-full flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
               aria-label="Профиль пользователя"
             >
-              А
-            </button>
+              {avatarLetter}
+            </Link>
           </header>
 
           <main className="flex flex-col items-start gap-6 p-10 self-stretch w-full">

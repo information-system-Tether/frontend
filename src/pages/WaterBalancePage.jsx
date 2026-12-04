@@ -141,11 +141,11 @@ export const WaterBalancePage = () => {
               <h1 className="font-m3-headline-large text-[#181d18] truncate">Баланс воды</h1>
               <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">{formatWeekdayDayMonth(today)}</p>
             </div>
-            <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden" aria-label="Профиль пользователя">
+            <Link to="/profile" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden" aria-label="Профиль пользователя">
               <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                 {(user?.login || "П").charAt(0).toUpperCase()}
               </span>
-            </button>
+            </Link>
           </header>
 
           <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">

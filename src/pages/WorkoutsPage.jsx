@@ -1,33 +1,69 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { getCurrentUser } from "../api/auth";
+import {
+  deleteWorkout,
+  getWorkoutType,
+  getWorkoutsForDate,
+  getWorkoutsForLastDays,
+} from "../utils/workouts";
+import { formatWeekdayDayMonth, round0, todayISO } from "../utils/date";
 import Sidebar from "./Sidebar";
 import { IconAddRecord } from "../assets/IconAddRecord";
 import activityIcon from "../assets/activity.svg";
-import runIcon from "../assets/run.svg";
-import powerIcon from "../assets/power.svg";
 import bottomIcon from "../assets/mobile_bottom.svg";
-
-const activities = [
-  {
-    id: 1,
-    title: "Утренний бег",
-    time: "30 мин · 07:10",
-    calories: "300 ккал",
-    icon: runIcon,
-  },
-  {
-    id: 2,
-    title: "Силовая тренировка",
-    time: "45 мин · 18:30",
-    calories: "150 ккал",
-    icon: powerIcon,
-  },
-];
 
 export const WorkoutsPage = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [user, setUser] = useState(null);
+  const [workouts, setWorkouts] = useState([]);
+  const [weekWorkouts, setWeekWorkouts] = useState([]);
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const today = todayISO();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getCurrentUser()
+      .then((userData) => {
+        if (cancelled) {
+          return;
+        }
+        setUser(userData);
+        const userId = userData?.id ?? userData?.login ?? "guest";
+        setWorkouts(getWorkoutsForDate(userId, today));
+        setWeekWorkouts(getWorkoutsForLastDays(userId, 7));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWorkouts([]);
+          setWeekWorkouts([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [today]);
+
+  const userId = user?.id ?? user?.login ?? "guest";
+  const avatarLetter = (user?.login || "П").charAt(0).toUpperCase();
+  const todayCalories = round0(workouts.reduce((sum, item) => sum + Number(item.calories || 0), 0));
+  const todayMinutes = round0(workouts.reduce((sum, item) => sum + Number(item.duration || 0), 0));
+  const weekMinutes = round0(weekWorkouts.reduce((sum, item) => sum + Number(item.duration || 0), 0));
+  const weekGoalMinutes = 150;
+  const weekPercent = Math.min(100, Math.round((weekMinutes / weekGoalMinutes) * 100));
+
+  const handleDeleteWorkout = (id) => {
+    if (!window.confirm("Удалить тренировку?")) {
+      return;
+    }
+
+    deleteWorkout(userId, id, today);
+    setWorkouts(getWorkoutsForDate(userId, today));
+    setWeekWorkouts(getWorkoutsForLastDays(userId, 7));
+  };
 
   if (isDesktop) {
     return (
@@ -45,7 +81,7 @@ export const WorkoutsPage = () => {
                 Тренировки
               </h1>
               <p className="font-inter font-medium text-lightgreen-adarkgreen text-sm tracking-[0.50px] leading-4">
-                Пятница, 25 октября
+                {formatWeekdayDayMonth(today)}
               </p>
             </div>
 
@@ -63,15 +99,15 @@ export const WorkoutsPage = () => {
               </Link>
             </div>
 
-            <button
-              type="button"
+            <Link
+              to="/profile"
               className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
               aria-label="Профиль пользователя"
             >
               <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
-                А
+                {avatarLetter}
               </span>
-            </button>
+            </Link>
           </header>
 
           <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
@@ -85,7 +121,7 @@ export const WorkoutsPage = () => {
                     Всего сожжено сегодня
                   </div>
                   <div className="text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">
-                    450 ккал
+                    {todayCalories} ккал
                   </div>
                 </div>
               </div>
@@ -98,7 +134,7 @@ export const WorkoutsPage = () => {
                       Время активности
                     </div>
                     <div className="self-stretch text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">
-                      75 мин
+                      {todayMinutes} мин
                     </div>
                     <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-5">
                       Цель: 150 мин в неделю
@@ -115,10 +151,10 @@ export const WorkoutsPage = () => {
                       Тренировки на неделе
                     </div>
                     <div className="self-stretch text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-10">
-                      4 из 5
+                      {weekWorkouts.length}
                     </div>
                     <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-5">
-                      Еще одна до цели
+                      За последние 7 дней
                     </div>
                   </div>
                 </div>
@@ -137,30 +173,50 @@ export const WorkoutsPage = () => {
                 </div>
 
                 <div className="self-stretch rounded-2xl outline outline-1 outline-offset-[-1px] outline-[#c1c9be] flex flex-col justify-start items-start overflow-hidden bg-white">
-                  {activities.map((act) => (
-                    <div key={act.id} className="self-stretch pl-4 inline-flex justify-start items-center overflow-hidden border-b border-[#c1c9be]/30 last:border-0">
-                      <div className="w-8 h-8 rounded-full bg-lightgreen-alightgreen flex items-center justify-center mr-3">
-                        <img src={act.icon} alt="" className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1 min-h-[52px] flex flex-col justify-center items-start overflow-hidden">
-                        <div className="self-stretch px-4 py-2.5 rounded-xl inline-flex justify-start items-center gap-3">
-                          <div className="flex-1 inline-flex flex-col justify-start items-start">
-                            <div className="self-stretch flex flex-col justify-start items-start gap-[3px] overflow-hidden">
-                              <div className="self-stretch text-[#181d18] text-base font-normal font-inter">{act.title}</div>
-                              <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-4">
-                                {act.time}
+                  {workouts.map((act) => {
+                    const type = getWorkoutType(act.type);
+
+                    return (
+                      <div key={act.id} className="self-stretch pl-4 inline-flex justify-start items-center overflow-hidden border-b border-[#c1c9be]/30 last:border-0">
+                        <div className="w-8 h-8 rounded-full bg-lightgreen-alightgreen flex items-center justify-center mr-3">
+                          <img src={type.icon} alt="" className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-h-[52px] flex flex-col justify-center items-start overflow-hidden">
+                          <div className="self-stretch px-4 py-2.5 rounded-xl inline-flex justify-start items-center gap-3">
+                            <div className="flex-1 inline-flex flex-col justify-start items-start">
+                              <div className="self-stretch flex flex-col justify-start items-start gap-[3px] overflow-hidden">
+                                <div className="self-stretch text-[#181d18] text-base font-normal font-inter">{act.title}</div>
+                                <div className="self-stretch text-lightgreen-adarkgreen text-xs font-normal font-inter leading-4">
+                                  {act.duration} мин · {act.time}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <div className="min-h-7 inline-flex flex-col justify-center items-start gap-1">
-                            <div className="text-right text-gray-500 text-sm font-medium font-roboto leading-5 tracking-tight">
-                              {act.calories}
+                            <div className="min-h-7 inline-flex flex-col justify-center items-start gap-1">
+                              <div className="text-right text-gray-500 text-sm font-medium font-roboto leading-5 tracking-tight">
+                                {round0(act.calories)} ккал
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteWorkout(act.id)}
+                              aria-label={`Удалить тренировку ${act.title}`}
+                              className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-400 hover:bg-black/5 hover:text-red-500 transition-colors"
+                            >
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" />
+                              </svg>
+                            </button>
                           </div>
                         </div>
                       </div>
+                    );
+                  })}
+
+                  {workouts.length === 0 && (
+                    <div className="self-stretch p-6 text-center text-sm text-gray-500 font-inter">
+                      Пока нет тренировок за сегодня
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
 
@@ -173,10 +229,14 @@ export const WorkoutsPage = () => {
                         Недельная цель
                       </div>
                       <div className="text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-9">
-                        310 / 400 мин
+                        {weekMinutes} / {weekGoalMinutes} мин
                       </div>
                       <div className="self-stretch text-lightgreen-adarkgreen text-sm font-normal font-inter leading-5">
-                        Отличный темп. Добавьте прогулку в выходные, чтобы закрыть цель.
+                        {weekPercent >= 100
+                          ? "Недельная цель достигнута. Отличная работа!"
+                          : weekMinutes > 0
+                            ? `Выполнено ${weekPercent}% недельной цели.`
+                            : "Начните с первой тренировки на этой неделе."}
                       </div>
                     </div>
                   </div>
@@ -213,7 +273,7 @@ export const WorkoutsPage = () => {
               Всего сожжено сегодня
             </div>
             <div className="text-lightgreen-adarkgreen text-3xl font-normal font-roboto leading-9">
-              450 ккал
+              {todayCalories} ккал
             </div>
           </div>
         </div>
@@ -223,20 +283,42 @@ export const WorkoutsPage = () => {
         </div>
 
         <div className="w-full rounded-2xl border border-[#c1c9be] flex flex-col overflow-hidden bg-white">
-          {activities.map((act) => (
-            <div key={act.id} className="w-full px-4 py-2.5 flex items-center gap-3 border-b border-[#c1c9be]/30 last:border-0">
-              <div className="w-8 h-8 rounded-full bg-lightgreen-alightgreen flex items-center justify-center shrink-0">
-                <img src={act.icon} alt="" className="w-4 h-4" />
+          {workouts.map((act) => {
+            const type = getWorkoutType(act.type);
+
+            return (
+              <div key={act.id} className="w-full px-4 py-2.5 flex items-center gap-3 border-b border-[#c1c9be]/30 last:border-0">
+                <div className="w-8 h-8 rounded-full bg-lightgreen-alightgreen flex items-center justify-center shrink-0">
+                  <img src={type.icon} alt="" className="w-4 h-4" />
+                </div>
+                <div className="flex-1 flex flex-col gap-[3px]">
+                  <div className="text-[#181d18] text-base font-semibold font-inter">{act.title}</div>
+                  <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">
+                    {act.duration} мин · {act.time}
+                  </div>
+                </div>
+                <div className="text-right text-gray-500 text-sm font-medium font-roboto">
+                  {round0(act.calories)} ккал
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteWorkout(act.id)}
+                  aria-label={`Удалить тренировку ${act.title}`}
+                  className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-gray-400 hover:bg-black/5 hover:text-red-500"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" />
+                  </svg>
+                </button>
               </div>
-              <div className="flex-1 flex flex-col gap-[3px]">
-                <div className="text-[#181d18] text-base font-semibold font-inter">{act.title}</div>
-                <div className="text-lightgreen-adarkgreen text-xs font-normal font-inter">{act.time}</div>
-              </div>
-              <div className="text-right text-gray-500 text-sm font-medium font-roboto">
-                {act.calories}
-              </div>
+            );
+          })}
+
+          {workouts.length === 0 && (
+            <div className="w-full p-6 text-center text-sm text-gray-500 font-inter">
+              Пока нет тренировок за сегодня
             </div>
-          ))}
+          )}
         </div>
       </div>
 

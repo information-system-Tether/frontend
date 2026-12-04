@@ -1,11 +1,26 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
-import { getHealthProfile, getSummaryStats } from "../api/diary";
-import { getCurrentUser } from "../api/auth";
+import { getHealthProfile, getSummaryStats, updateHealthProfile } from "../api/diary";
+import { getCurrentUser, logoutUser } from "../api/auth";
 import { round1 } from "../utils/date";
 import Sidebar from "./Sidebar";
 import bottomIcon from "../assets/mobile_bottom.svg";
+
+const activityOptions = [
+  { value: 1, label: "Сидячий" },
+  { value: 2, label: "Низкий" },
+  { value: 3, label: "Умеренный" },
+  { value: 4, label: "Высокий" },
+  { value: 5, label: "Экстремальный" },
+];
+
+const goalOptions = [
+  { value: 1, label: "Снижение веса" },
+  { value: 2, label: "Набор массы" },
+  { value: 3, label: "Рекомпозиция" },
+  { value: 4, label: "Удержание веса" },
+];
 
 export const ProfilePage = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -14,7 +29,13 @@ export const ProfilePage = () => {
   const [summary, setSummary] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  const [modalType, setModalType] = useState(null);
+  const [form, setForm] = useState({});
+  const [modalError, setModalError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 768px)");
+  const navigate = useNavigate();
 
   useEffect(() => {
     let cancelled = false;
@@ -88,6 +109,290 @@ export const ProfilePage = () => {
 
   const avgCalories = Math.round((profile.min_target_calories + profile.max_target_calories) / 2);
 
+  const openModal = (type) => {
+    setModalError("");
+    if (type === "goal") {
+      setForm({ target_goal: profile.target_goal });
+    } else if (type === "personal") {
+      setForm({
+        gender: profile.gender,
+        age: profile.age,
+        height: heightCm,
+        weight,
+      });
+    } else if (type === "activity") {
+      setForm({
+        activity_level: profile.activity_level,
+        target_steps: profile.target_steps,
+      });
+    } else {
+      setForm({});
+    }
+    setModalType(type);
+  };
+
+  const closeModal = () => {
+    setModalType(null);
+    setModalError("");
+  };
+
+  const updateForm = (field, value) => {
+    setForm((current) => ({ ...current, [field]: value }));
+  };
+
+  const saveModal = async () => {
+    setModalError("");
+    setIsSaving(true);
+
+    try {
+      let payload = {};
+
+      if (modalType === "goal") {
+        payload = {
+          target_goal: Number(form.target_goal),
+          target_steps: profile.target_steps,
+        };
+      } else if (modalType === "personal") {
+        const nextAge = Number(form.age);
+        const nextHeight = Number(form.height);
+        const nextWeight = Number(form.weight);
+
+        if (!Number.isFinite(nextAge) || nextAge < 12 || nextAge > 125) {
+          throw new Error("Укажите возраст от 12 до 125 лет");
+        }
+        if (!Number.isFinite(nextHeight) || nextHeight <= 0) {
+          throw new Error("Укажите корректный рост");
+        }
+        if (!Number.isFinite(nextWeight) || nextWeight <= 0) {
+          throw new Error("Укажите корректный вес");
+        }
+
+        payload = {
+          gender: form.gender,
+          age: nextAge,
+          height: nextHeight / 100,
+          weight: nextWeight,
+          target_steps: profile.target_steps,
+        };
+      } else if (modalType === "activity") {
+        payload = {
+          activity_level: Number(form.activity_level),
+          target_steps: Math.max(0, Number(form.target_steps) || 0),
+        };
+      } else if (modalType === "norms") {
+        payload = { target_steps: profile.target_steps };
+      }
+
+      const updated = await updateHealthProfile(payload);
+      setProfile(updated);
+      setModalType(null);
+    } catch (err) {
+      setModalError(err.message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logoutUser();
+    } finally {
+      navigate("/login", { replace: true });
+    }
+  };
+
+  const modalTitle = {
+    goal: "Изменить цель",
+    personal: "Личные данные",
+    activity: "Активность и здоровье",
+    norms: "Дневные нормы",
+  }[modalType];
+
+  const fieldClass =
+    "w-full h-12 bg-[#f1f5ec] rounded-xl px-4 text-base text-[#181d18] font-inter outline-none";
+  const labelClass = "flex flex-col gap-1 text-gray-500 text-xs font-inter";
+
+  const modal = modalType ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-6"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          closeModal();
+        }
+      }}
+    >
+      <section
+        className="w-full max-w-[440px] rounded-2xl bg-white p-6 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="profile-modal-title"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="profile-modal-title" className="font-m3-headline-large text-[#181d18] text-xl">
+            {modalTitle}
+          </h2>
+          <button
+            type="button"
+            onClick={closeModal}
+            aria-label="Закрыть окно"
+            className="rounded-full px-2 py-1 text-xl text-lightgreen-adarkgreen hover:bg-black/5"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-3">
+          {modalType === "goal" && (
+            <label className={labelClass}>
+              <span>Цель</span>
+              <select
+                value={form.target_goal ?? 1}
+                onChange={(event) => updateForm("target_goal", event.target.value)}
+                className={fieldClass}
+              >
+                {goalOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {modalType === "personal" && (
+            <>
+              <label className={labelClass}>
+                <span>Пол</span>
+                <select
+                  value={form.gender ?? "m"}
+                  onChange={(event) => updateForm("gender", event.target.value)}
+                  className={fieldClass}
+                >
+                  <option value="m">Мужской</option>
+                  <option value="f">Женский</option>
+                </select>
+              </label>
+              <label className={labelClass}>
+                <span>Возраст</span>
+                <input
+                  type="number"
+                  min="12"
+                  max="125"
+                  value={form.age ?? ""}
+                  onChange={(event) => updateForm("age", event.target.value)}
+                  className={fieldClass}
+                />
+              </label>
+              <label className={labelClass}>
+                <span>Рост (см)</span>
+                <input
+                  type="number"
+                  min="50"
+                  max="250"
+                  value={form.height ?? ""}
+                  onChange={(event) => updateForm("height", event.target.value)}
+                  className={fieldClass}
+                />
+              </label>
+              <label className={labelClass}>
+                <span>Вес (кг)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={form.weight ?? ""}
+                  onChange={(event) => updateForm("weight", event.target.value)}
+                  className={fieldClass}
+                />
+              </label>
+            </>
+          )}
+
+          {modalType === "activity" && (
+            <>
+              <label className={labelClass}>
+                <span>Уровень активности</span>
+                <select
+                  value={form.activity_level ?? 3}
+                  onChange={(event) => updateForm("activity_level", event.target.value)}
+                  className={fieldClass}
+                >
+                  {activityOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={labelClass}>
+                <span>Цель шагов в день</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.target_steps ?? 0}
+                  onChange={(event) => updateForm("target_steps", event.target.value)}
+                  className={fieldClass}
+                />
+              </label>
+            </>
+          )}
+
+          {modalType === "norms" && (
+            <div className="flex flex-col gap-2 text-sm text-[#181d18] font-inter">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Калории</span>
+                <span>
+                  {Math.round(profile.min_target_calories)}–{Math.round(profile.max_target_calories)} ккал
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Белки</span>
+                <span>{round1(profile.target_proteins)} г</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Жиры</span>
+                <span>{round1(profile.target_fats)} г</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Углеводы</span>
+                <span>{round1(profile.target_carbs)} г</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Вода</span>
+                <span>{round1(profile.target_water)} л</span>
+              </div>
+              <p className="text-gray-500 text-xs leading-5 mt-2">
+                Нормы рассчитываются автоматически по полу, возрасту, росту, весу и уровню активности.
+                Нажмите «Пересчитать», чтобы обновить их по текущим данным.
+              </p>
+            </div>
+          )}
+
+          {modalError && <div className="text-red-500 text-sm font-inter">{modalError}</div>}
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            type="button"
+            onClick={closeModal}
+            className="flex-1 h-11 rounded-xl border border-[#c1c9be] text-[#181d18] text-sm font-medium font-inter"
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            onClick={saveModal}
+            disabled={isSaving}
+            className="flex-1 h-11 rounded-xl bg-lightgreen-adarkgreen text-white text-sm font-medium font-inter disabled:opacity-50"
+          >
+            {isSaving ? "Сохранение..." : modalType === "norms" ? "Пересчитать" : "Сохранить"}
+          </button>
+        </div>
+      </section>
+    </div>
+  ) : null;
+
   if (isDesktop) {
     return (
       <div className="flex min-h-screen items-start relative bg-[#f7fbf2]" data-m3-mode="green-LT" data-shape-mode="baseline">
@@ -104,11 +409,11 @@ export const ProfilePage = () => {
               </p>
             </div>
 
-            <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
+            <Link to="/profile" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
               <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                 {avatarLetter}
               </span>
-            </button>
+            </Link>
           </header>
 
           <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
@@ -134,6 +439,14 @@ export const ProfilePage = () => {
                           Редактировать профиль
                         </span>
                       </Link>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        disabled={isLoggingOut}
+                        className="self-stretch h-11 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-inter hover:bg-black/5 transition-colors disabled:opacity-50"
+                      >
+                        {isLoggingOut ? "Выход..." : "Выйти из аккаунта"}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -158,7 +471,11 @@ export const ProfilePage = () => {
                           <span className="text-lightgreen-adarkgreen text-sm font-normal font-inter">{weightDiffText}</span>
                         </div>
                       </div>
-                      <button className="mt-2 h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start">
+                      <button
+                        type="button"
+                        onClick={() => openModal("goal")}
+                        className="mt-2 h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start"
+                      >
                         Изменить цель
                       </button>
                     </div>
@@ -188,7 +505,11 @@ export const ProfilePage = () => {
                         <div className="text-[#181d18] text-base font-normal font-inter">{heightCm} см</div>
                       </div>
                       
-                      <button className="h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start mt-2">
+                      <button
+                        type="button"
+                        onClick={() => openModal("personal")}
+                        className="h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start mt-2"
+                      >
                         Изменить
                       </button>
                     </div>
@@ -216,7 +537,11 @@ export const ProfilePage = () => {
                         <div className="text-[#181d18] text-base font-normal font-inter">кг · см · мл</div>
                       </div>
                       
-                      <button className="h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start mt-2">
+                      <button
+                        type="button"
+                        onClick={() => openModal("activity")}
+                        className="h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start mt-2"
+                      >
                         Изменить
                       </button>
                     </div>
@@ -255,7 +580,11 @@ export const ProfilePage = () => {
                         </div>
                       </div>
 
-                      <button className="mt-4 h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start">
+                      <button
+                        type="button"
+                        onClick={() => openModal("norms")}
+                        className="mt-4 h-10 px-4 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto hover:bg-black/5 transition-colors self-start"
+                      >
                         Настроить нормы
                       </button>
                     </div>
@@ -279,6 +608,7 @@ export const ProfilePage = () => {
             </div>
           </main>
         </div>
+        {modal}
       </div>
     );
   }
@@ -316,6 +646,14 @@ export const ProfilePage = () => {
             <Link to="/onboarding" className="w-full h-12 mt-2 bg-lightgreen-adarkorange rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto">
               Редактировать профиль
             </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={isLoggingOut}
+              className="w-full h-11 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-inter disabled:opacity-50"
+            >
+              {isLoggingOut ? "Выход..." : "Выйти из аккаунта"}
+            </button>
           </div>
 
           <div className="w-full p-6 bg-[#f1f5ec] rounded-2xl flex flex-col gap-4">
@@ -329,7 +667,11 @@ export const ProfilePage = () => {
               <span className="text-[#181d18] text-sm font-normal font-inter">Изменение за 30 дней</span>
               <span className="text-[#181d18] text-sm font-semibold font-inter">{weightDiffText}</span>
             </div>
-            <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
+            <button
+              type="button"
+              onClick={() => openModal("goal")}
+              className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start"
+            >
               Изменить цель
             </button>
           </div>
@@ -348,7 +690,11 @@ export const ProfilePage = () => {
               <div className="text-gray-500 text-xs font-normal font-inter">Рост</div>
               <div className="text-[#181d18] text-base font-normal font-inter">{heightCm} см</div>
             </div>
-            <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
+            <button
+              type="button"
+              onClick={() => openModal("personal")}
+              className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start"
+            >
               Изменить
             </button>
           </div>
@@ -367,7 +713,11 @@ export const ProfilePage = () => {
               <div className="text-gray-500 text-xs font-normal font-inter">Единицы измерения</div>
               <div className="text-[#181d18] text-base font-normal font-inter">кг · см · мл</div>
             </div>
-            <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
+            <button
+              type="button"
+              onClick={() => openModal("activity")}
+              className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start"
+            >
               Изменить
             </button>
           </div>
@@ -391,7 +741,11 @@ export const ProfilePage = () => {
               <span className="text-[#181d18] text-sm font-normal font-inter">Вода</span>
               <span className="text-[#181d18] text-sm font-semibold font-inter">{profile.target_water} л</span>
             </div>
-            <button className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start">
+            <button
+              type="button"
+              onClick={() => openModal("norms")}
+              className="h-10 px-4 mt-2 rounded-[100px] border border-[#c1c9be] text-[#181d18] text-sm font-medium font-roboto self-start"
+            >
               Настроить нормы
             </button>
           </div>
@@ -442,6 +796,7 @@ export const ProfilePage = () => {
           <div className="w-36 h-[5px] bg-[#181d18] rounded-full" />
         </div>
       </div>
+      {modal}
     </div>
   );
 };

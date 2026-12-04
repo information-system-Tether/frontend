@@ -166,11 +166,11 @@ export const HomePage = () => {
                 </button>
               </div>
 
-              <button type="button" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-[22px] overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
+              <Link to="/profile" className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-[22px] overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2" aria-label="Профиль пользователя">
                 <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
                   {avatarLetter}
                 </span>
-              </button>
+              </Link>
             </header>
 
             <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
@@ -361,11 +361,11 @@ export const HomePage = () => {
               Привет, {displayName}!
             </div>
           </div>
-          <div className="w-10 h-10 bg-lightgreen-alightgreen rounded-full flex justify-center items-center">
+          <Link to="/profile" className="w-10 h-10 bg-lightgreen-alightgreen rounded-full flex justify-center items-center" aria-label="Профиль пользователя">
             <div className="text-lightgreen-adarkgreen text-xs font-bold font-inter">
               {avatarLetter}
             </div>
-          </div>
+          </Link>
         </div>
 
         <div className="w-full p-5 bg-[#f1f5ec] rounded-2xl flex items-center gap-4 mb-5">

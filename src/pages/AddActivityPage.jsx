@@ -1,32 +1,87 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useMediaQuery } from "./useMediaQuery";
+import { getCurrentUser } from "../api/auth";
+import { WORKOUT_TYPES, addWorkout, getWorkoutType } from "../utils/workouts";
+import { todayISO } from "../utils/date";
 import Sidebar from "./Sidebar";
-import runIcon from "../assets/run.svg";
-import walkIcon from "../assets/walk.svg";
-import powerIcon from "../assets/power.svg";
-import bikeIcon from "../assets/bike.svg";
-import swimIcon from "../assets/swim.svg";
-import yogaIcon from "../assets/yoga.svg";
 
-const activities = [
-  { id: "run", label: "Бег", icon: runIcon },
-  { id: "walk", label: "Ходьба", icon: walkIcon },
-  { id: "power", label: "Силовая", icon: powerIcon },
-  { id: "bike", label: "Велосипед", icon: bikeIcon },
-  { id: "swim", label: "Плавание", icon: swimIcon },
-  { id: "yoga", label: "Йога", icon: yogaIcon },
-];
+const activities = WORKOUT_TYPES;
 
 export const AddActivityPage = () => {
   const navigate = useNavigate();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [selectedActivity, setSelectedActivity] = useState("run");
-  const [duration, setDuration] = useState("45");
-  const [startTime, setStartTime] = useState("18:30");
+  const [selectedActivity, setSelectedActivity] = useState(null);
+  const [duration, setDuration] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [user, setUser] = useState(null);
+  const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 768px)");
 
-  const calculatedCalories = parseInt(duration) * 10 || 0;
+  useEffect(() => {
+    let cancelled = false;
+
+    getCurrentUser()
+      .then((userData) => {
+        if (!cancelled) {
+          setUser(userData);
+        }
+      })
+      .catch(() => null);
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const avatarLetter = (user?.login || "П").charAt(0).toUpperCase();
+  const selectedType = selectedActivity ? getWorkoutType(selectedActivity) : null;
+  const caloriesPerMinute = selectedType?.caloriesPerMinute ?? 10;
+  const calculatedCalories =
+    Number(duration) > 0 ? Math.round(Number(duration) * caloriesPerMinute) : 0;
+
+  const handleSave = async () => {
+    if (!selectedActivity) {
+      setError("Выберите тип активности");
+      return;
+    }
+
+    const minutes = Number(duration);
+    if (!Number.isFinite(minutes) || minutes <= 0) {
+      setError("Укажите длительность больше 0 минут");
+      return;
+    }
+    if (!startTime) {
+      setError("Укажите время начала");
+      return;
+    }
+
+    setIsSaving(true);
+    setError("");
+
+    try {
+      const currentUser = user || (await getCurrentUser().catch(() => null));
+      const userId = currentUser?.id ?? currentUser?.login ?? "guest";
+
+      addWorkout(
+        userId,
+        {
+          type: selectedType.id,
+          title: selectedType.label,
+          duration: minutes,
+          time: startTime,
+          calories: calculatedCalories,
+        },
+        todayISO()
+      );
+      navigate("/workouts");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   if (isDesktop) {
     return (
@@ -56,15 +111,15 @@ export const AddActivityPage = () => {
               </p>
             </div>
 
-            <button
-              type="button"
+            <Link
+              to="/profile"
               className="relative w-11 h-11 bg-lightgreen-alightgreen rounded-full overflow-hidden focus-visible:ring-2 focus-visible:ring-lightgreen-adarkgreen focus-visible:ring-offset-2"
               aria-label="Профиль пользователя"
             >
               <span className="absolute inset-0 flex items-center justify-center text-lightgreen-adarkgreen text-base font-medium">
-                А
+                {avatarLetter}
               </span>
-            </button>
+            </Link>
           </header>
 
           <main className="flex-col items-start gap-6 p-10 self-stretch w-full flex relative">
@@ -156,7 +211,7 @@ export const AddActivityPage = () => {
                             Расчет калорий
                           </div>
                           <div className="text-[#181d18] text-base font-normal font-inter">
-                            ~10 ккал / мин
+                            ~{caloriesPerMinute} ккал / мин
                           </div>
                         </div>
                         <div className="inline-flex flex-col justify-start items-end gap-[3px] overflow-hidden">
@@ -169,14 +224,19 @@ export const AddActivityPage = () => {
                         </div>
                       </div>
 
+                      {error && (
+                        <div className="self-stretch text-red-500 text-sm font-inter">{error}</div>
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => navigate("/workouts")}
-                        className="self-stretch h-12 bg-lightgreen-adarkgreen rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden hover:opacity-90 transition-opacity"
+                        onClick={handleSave}
+                        disabled={isSaving}
+                        className="self-stretch h-12 bg-lightgreen-adarkgreen rounded-[100px] inline-flex flex-col justify-center items-center overflow-hidden hover:opacity-90 transition-opacity disabled:opacity-50"
                       >
                         <span className="px-4 py-2.5 inline-flex justify-center items-center gap-2">
                           <span className="text-white text-sm font-medium font-roboto leading-5 tracking-tight">
-                            Сохранить тренировку
+                            {isSaving ? "Сохранение..." : "Сохранить тренировку"}
                           </span>
                         </span>
                       </button>
@@ -267,7 +327,9 @@ export const AddActivityPage = () => {
         <div className="w-full p-4 bg-[#f1f5ec] rounded-2xl flex justify-between items-center mb-6">
           <div className="flex flex-col gap-[3px]">
             <div className="text-gray-500 text-xs font-normal font-inter">Расчет калорий</div>
-            <div className="text-[#181d18] text-base font-semibold font-inter">~10 ккал / мин</div>
+            <div className="text-[#181d18] text-base font-semibold font-inter">
+              ~{caloriesPerMinute} ккал / мин
+            </div>
           </div>
           <div className="flex flex-col items-end gap-[3px]">
             <div className="text-gray-500 text-xs font-normal font-inter">Будет сожжено</div>
@@ -277,12 +339,15 @@ export const AddActivityPage = () => {
           </div>
         </div>
 
+        {error && <div className="text-red-500 text-sm font-inter mb-4">{error}</div>}
+
         <button
           type="button"
-          onClick={() => navigate("/workouts")}
-          className="w-full h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto hover:opacity-90 transition-opacity"
+          onClick={handleSave}
+          disabled={isSaving}
+          className="w-full h-12 bg-lightgreen-adarkgreen rounded-[100px] flex justify-center items-center text-white text-sm font-medium font-roboto hover:opacity-90 transition-opacity disabled:opacity-50"
         >
-          Сохранить
+          {isSaving ? "Сохранение..." : "Сохранить"}
         </button>
       </div>
     </div>
